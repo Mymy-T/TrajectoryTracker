@@ -25,7 +25,7 @@ def main():
     name = args.name
     model_path = os.path.join(Paths().model_saves_folder, f"{name}", f"{name}.pt")
     model = TrajectoryReconstructionNetwork(saved_bounce_model_name=f"{name}_bm")
-    state_dict = torch.load(model_path, weights_only=True)
+    state_dict = torch.load(model_path, weights_only=True, map_location=torch.device(settings.device))
     model.load_state_dict(state_dict)
 
     model.to(settings.device)

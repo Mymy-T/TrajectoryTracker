@@ -40,7 +40,7 @@ def run_model(model_name, inference_example: tuple = None):
 
     model = TrajectoryReconstructionNetwork(saved_bounce_model_name=f"{model_name}_bm")
     saved_model_path = os.path.join(Paths().model_saves_folder, model_name, f"{model_name}.pt")
-    state_dict = torch.load(saved_model_path, weights_only=True)
+    state_dict = torch.load(saved_model_path, weights_only=True, map_location=torch.device(device))
     model.load_state_dict(state_dict)
     model.to(device)
 

@@ -1,12 +1,13 @@
 import argparse
 from convert_2d_to_3d.model import TrajectoryReconstructionNetwork, FullBounceNetwork
+from convert_2d_to_3d.model_original import OriginalReconstructionNetwork
 from convert_2d_to_3d import settings
 from convert_2d_to_3d.trainer import train_and_evaluate
 def main():
 
     parser = argparse.ArgumentParser(description="Start/resume training a model.")
     parser.add_argument("--name", required=True, help="The name of the model. This should be a simple string, without extensions. Do NOT add _bm if it's a bounce model, it will be added automatically.")
-    parser.add_argument("--type", required=True, choices=["full", "bounce"], help="Specify type of model to train.")
+    parser.add_argument("--type", required=True, choices=["full", "bounce", "original"], help="Specify type of model to train.")
     parser.add_argument("--resuming", action="store_true", help="Whether or not this training session should resume a halfway-trained model.")
     parser.add_argument("--maxtime", type=int, help="Max time before training will stop (in SECONDS). No time limit if not provided.")
     parser.add_argument("--maxcheckpoints", type=int, help="Max checkpoints of models to save before the worst performing one will be deleted upon completion of a training loop step. No limit if not provided.")
@@ -21,6 +22,8 @@ def main():
         model = TrajectoryReconstructionNetwork(saved_bounce_model_name=f"{name}_bm")
     elif args.type == "bounce":
         model = FullBounceNetwork()
+    elif args.type == "original":
+        model = OriginalReconstructionNetwork()
 
     model.to(device)
 

@@ -2,7 +2,8 @@ from convert_2d_to_3d.checkpointing import CheckpointManager, ResumeCheckpointMa
 from convert_2d_to_3d.data_models import TrainingConfig
 from convert_2d_to_3d.dataset import TrajectoryReconstructionDataset, DatasetType, collate_func
 from convert_2d_to_3d.loss import FullLoss, BounceTokenLoss
-from convert_2d_to_3d.model import FullBounceNetwork, ModelType, TypedModel, obtain_bounce_positions, _build_validity_mask, _mask
+from convert_2d_to_3d.model import FullBounceNetwork, ModelType, TypedModel, obtain_bounce_positions
+from convert_2d_to_3d.model_utils import mask
 from convert_2d_to_3d.paths import Paths
 from convert_2d_to_3d import settings
 import os
@@ -80,7 +81,7 @@ def train_and_evaluate(model: TypedModel, train_config: TrainingConfig, verbose)
     # Optimizer and loss
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
 
-    if model.model_type == ModelType.FullModel: # TODO: Find imbalance weights for each individual classification loss
+    if model.model_type == ModelType.FullModel or model.model_type == ModelType.OriginalModel: # TODO: Find imbalance weights for each individual classification loss
         loss_fn = FullLoss(eot_imbalance_weight=eot_imbalance_weight, loss_weights=loss_component_weights)
 
     elif model.model_type == ModelType.BounceModel:
@@ -175,13 +176,18 @@ def _train_epoch(model, optimizer, loss_fn, train_loader, epoch, resume_batch_id
         
         if model.model_type == ModelType.FullModel:
 
-            pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters, bounce_token_labels) # (N, L, 3), (N, L, 1); teacher forcing for bounce_tokens during training
+            pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters, bounce_token_labels) # (N, L, 3), (N, L, 1), (N, L, 1); teacher forcing for bounce_tokens during training
             loss, computed_loss_components = loss_fn(pred_coords, pred_eot, pred_intermediate_heights, coord_labels, eot_labels, lengths)
 
         elif model.model_type == ModelType.BounceModel:
             
             pred_bounce_logits = model(inputs, lengths, intrinsics, extrinsics) # (N, L, 1)
             loss, computed_loss_components = loss_fn(pred_bounce_logits, bounce_token_labels, lengths)
+        
+        elif model.model_type == ModelType.OriginalModel:
+
+            pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, coord_labels) # (N, L, 3), (N, L, 1), (N, L, 1)
+            loss, computed_loss_components = loss_fn(pred_coords, pred_eot, pred_intermediate_heights, coord_labels, eot_labels, lengths)
 
         loss.backward()
 
@@ -256,6 +262,11 @@ def evaluate(model: TypedModel, loss_fn, data_loader, valid, true_bounces=False,
                 pred_bounce_logits = model(inputs, lengths, intrinsics, extrinsics) # (N, L, 1)
                 loss, computed_loss_components = loss_fn(pred_bounce_logits, bounce_token_labels, lengths)
 
+            elif model.model_type == ModelType.OriginalModel:
+
+                pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, coord_labels) # (N, L, 3), (N, L, 1), (N, L, 1)
+                loss, computed_loss_components = loss_fn(pred_coords, pred_eot, pred_intermediate_heights, coord_labels, eot_labels, lengths)
+
             total_loss += loss.item()
             for key, value in computed_loss_components.items():
                 loss_components[key] = loss_components.get(key, 0) + value.item()
@@ -316,7 +327,7 @@ def compute_classification_metrics(model: FullBounceNetwork, data_loader, pred_o
             L = bounce_positions.shape[1]
 
             tp = torch.sum((bounce_positions == 1) & (lenient_labels == 1))
-            tn = torch.sum(_mask((bounce_positions == 0) & (bounce_token_labels == 0), _build_validity_mask(lengths, L)))
+            tn = torch.sum(mask((bounce_positions == 0) & (bounce_token_labels == 0), lengths, L))
             fp = torch.sum((bounce_positions == 1) & (lenient_labels == 0))
             fn = torch.sum((lenient_preds == 0) & (bounce_token_labels == 1))
 

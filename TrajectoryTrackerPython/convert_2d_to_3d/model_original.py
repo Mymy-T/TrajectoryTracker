@@ -23,13 +23,13 @@ class OriginalReconstructionNetwork(nn.Module, TypedModel):
         self.to(dtype=settings.torch_dtype)
 
 
-    def forward(self, x, lengths, intrinsics: torch.Tensor, extrinsics: torch.Tensor, boundary_heights: torch.Tensor):
+    def forward(self, x, lengths, intrinsics: torch.Tensor, extrinsics: torch.Tensor, coord_labels: torch.Tensor):
         """
         x is (N, L, 2); sequence of image coords
         lengths is (N,)
         intrinsics is (N, 3, 3)
         extrinsics is (N, 4, 4)
-        boundary_heights is (N, 2)
+        coord_labels is (N, L, 3) - used only to obtain boundary heights
         """
         lengths = lengths.to(x.device)
         L = x.shape[1]
@@ -45,6 +45,7 @@ class OriginalReconstructionNetwork(nn.Module, TypedModel):
         eot_logits = self.eot_network(eot_input, lengths) # (N, L, 1)
         epsilons = F.sigmoid(eot_logits)
 
+        boundary_heights = boundary_heights_from_labels(coord_labels, lengths)
         heights = self.height_network(p, delta_p, epsilons, lengths, boundary_heights) # (N, L, 1)
 
         coords = obtain_coords_from_height(c, d, heights) # Find intersection of ray with height to get 3d coords; (N, L, 3)
@@ -93,7 +94,7 @@ class HeightNetwork(nn.Module):
         positions = torch.arange(L, device=p.device, dtype=p.dtype).unsqueeze(0) # (1, L); zero-indexed
         positions = positions.expand(N, L) # All (N, L)
         l = lengths.unsqueeze(-1).expand(N, L)
-        w = positions / (l - 1)
+        w = positions / (l - 1).clamp(min=1)
 
         w = w.unsqueeze(-1) # (N, L, 1)
         h = (1 - w) * h_f + w * h_b # (N, L, 1)
@@ -102,3 +103,22 @@ class HeightNetwork(nn.Module):
         h_refined = self.lstm_height(lstm_height_input, lengths) # (N, L, 1)
 
         return h_refined  # (N, L, 1)
+
+
+def boundary_heights_from_labels(coord_labels, lengths):
+    """
+    coord_labels is (N, L, 3)
+    lengths is (N,)
+
+    Returns:
+    boundary_height - (N, 2)
+    """
+    start_heights = coord_labels[:, 0, 1] # (N,)
+    N = coord_labels.shape[0]
+    D = coord_labels.shape[2]
+    end_indices = (lengths - 1).view(N, 1, 1).expand(N, 1, D)
+    coord_labels_last = torch.gather(coord_labels, dim=1, index=end_indices).squeeze(1) # (N, D)
+    end_heights = coord_labels_last[:, 1] # (N,)
+    boundary_heights = torch.stack((start_heights, end_heights), dim=-1)
+
+    return boundary_heights

@@ -28,7 +28,7 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
 
             if os.path.isfile(saved_bounce_model_path):
                 saved_bounce_model = FullBounceNetwork()
-                full_saved_bounce_model_state = torch.load(saved_bounce_model_path, weights_only=True)
+                full_saved_bounce_model_state = torch.load(saved_bounce_model_path, weights_only=True, map_location=torch.device(settings.device))
                 saved_bounce_model.load_state_dict(full_saved_bounce_model_state)
         
         else:
