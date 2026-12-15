@@ -6,20 +6,26 @@ from convert_2d_to_3d.trainer import train_and_evaluate
 def main():
 
     parser = argparse.ArgumentParser(description="Start/resume training a model.")
-    parser.add_argument("--name", required=True, help="The name of the model. This should be a simple string, without extensions. Do NOT add _bm if it's a bounce model, it will be added automatically.")
+    parser.add_argument("--name", required=True, help="The name of the model, without extensions.")
     parser.add_argument("--type", required=True, choices=["full", "bounce", "original"], help="Specify type of model to train.")
+    parser.add_argument("--bounce-name", help="Required --type full is passed. Without extensios.")
     parser.add_argument("--resuming", action="store_true", help="Whether or not this training session should resume a halfway-trained model.")
     parser.add_argument("--maxtime", type=int, help="Max time before training will stop (in SECONDS). No time limit if not provided.")
     parser.add_argument("--maxcheckpoints", type=int, help="Max checkpoints of models to save before the worst performing one will be deleted upon completion of a training loop step. No limit if not provided.")
 
     args = parser.parse_args()
 
+    if args.type == "full" and args.bounce_name is None:
+        parser.error("--bounce-name is required when --type is full.")
+    if args.type != "full" and args.bounce_name is not None:
+        parser.error(f"--bounce-name only applies to --type full, not --type {args.type}.")
+
     device = settings.device
 
     name = args.name
 
     if args.type == "full":
-        model = TrajectoryReconstructionNetwork(saved_bounce_model_name=f"{name}_bm")
+        model = TrajectoryReconstructionNetwork(saved_bounce_model_name=args.bounce_name)
     elif args.type == "bounce":
         model = FullBounceNetwork()
     elif args.type == "original":

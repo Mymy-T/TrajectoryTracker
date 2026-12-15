@@ -2,13 +2,11 @@ import argparse
 from convert_2d_to_3d.dataset import TrajectoryReconstructionDataset, DatasetType, collate_func
 from convert_2d_to_3d.loss import FullLoss, TrajectoryLoss
 from convert_2d_to_3d.model import TrajectoryReconstructionNetwork
-from convert_2d_to_3d.paths import Paths
 from convert_2d_to_3d import settings
 from convert_2d_to_3d.trainer import evaluate, read_batch
 from math import floor
 import matplotlib.pyplot as plt
 import numpy as np
-import os
 import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
@@ -23,12 +21,7 @@ def main():
     args = parser.parse_args()
 
     name = args.name
-    model_path = os.path.join(Paths().model_saves_folder, f"{name}", f"{name}.pt")
-    model = TrajectoryReconstructionNetwork(saved_bounce_model_name=f"{name}_bm")
-    state_dict = torch.load(model_path, weights_only=True, map_location=torch.device(settings.device))
-    model.load_state_dict(state_dict)
-
-    model.to(settings.device)
+    model = TrajectoryReconstructionNetwork.load_trained(name)
 
     include_noise = not args.no_noise
     test_data = TrajectoryReconstructionDataset(DatasetType.test, noise_2d=include_noise)

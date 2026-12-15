@@ -36,10 +36,8 @@ def train_and_evaluate(model: TypedModel, train_config: TrainingConfig, verbose)
     # MARK: Training Setup
     paths = Paths()
 
-    name += f"{model.model_type.value}"
-
-    log_path = os.path.join(paths.logs_folder, name)
-    model_save_folder = os.path.join(paths.model_saves_folder, name)
+    log_path = paths.log_folder(model.model_type, name)
+    model_save_folder = paths.model_folder(model.model_type, name)
 
     if not os.path.exists(log_path):
         os.mkdir(log_path)
@@ -53,7 +51,7 @@ def train_and_evaluate(model: TypedModel, train_config: TrainingConfig, verbose)
     
     checkpoints_folder = os.path.join(model_save_folder, "checkpoints")
     if not os.path.exists(model_save_folder):
-        # Base path is model_saves/name/; inside, there is a "checkpoints" folder to save all model checkpoints, and a model save file for the best model from the "checkpoints" folder
+        # Base path is model_saves/<model type>/name/; inside, there is a "checkpoints" folder to save all model checkpoints, and a model save file for the best model from the "checkpoints" folder
         os.mkdir(model_save_folder)
         os.mkdir(checkpoints_folder)
     else:

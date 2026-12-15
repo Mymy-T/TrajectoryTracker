@@ -7,15 +7,13 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-import warnings
-
 
 # MARK: Full Network
 class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
 
     def __init__(self, saved_bounce_model_name: str = None):
         """
-        saved_bounce_model_name is just the name of the saved model folder, without any extensions or parent folders (include _bm though)
+        - saved_bounce_model_name is just the name of the saved bounce model folder, without any extensions; only needed during training (saved models have bounce weights)
         """
         super().__init__()
 
@@ -24,19 +22,15 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
 
         if saved_bounce_model_name is not None:
 
-            saved_bounce_model_path = os.path.join(Paths().model_saves_folder, saved_bounce_model_name, f"{saved_bounce_model_name}.pt")
+            saved_bounce_model_path = Paths().model_path(ModelType.BounceModel, saved_bounce_model_name)
 
             if os.path.isfile(saved_bounce_model_path):
                 saved_bounce_model = FullBounceNetwork()
                 full_saved_bounce_model_state = torch.load(saved_bounce_model_path, weights_only=True, map_location=torch.device(settings.device))
                 saved_bounce_model.load_state_dict(full_saved_bounce_model_state)
-        
-        else:
-            warnings.warn("saved_bounce_model_name is None. Training is fine b/c of teacher forcing, but this will give bad validation/test results!")
 
 
         self.model_type = ModelType.FullModel
-
 
         self.model_settings = settings.Model()
         self.bounce_network = saved_bounce_model.bounce_network if saved_bounce_model is not None else BounceNetwork()
@@ -48,6 +42,14 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
             raise ValueError(f"Unable to load saved bounce network named '{saved_bounce_model_name}'.")
 
         self.to(dtype=settings.torch_dtype)
+
+
+    @classmethod
+    def load_trained(cls, name: str):
+        model = cls(saved_bounce_model_name=None)
+        state_dict = torch.load(Paths().model_path(ModelType.FullModel, name), weights_only=True, map_location=torch.device(settings.device))
+        model.load_state_dict(state_dict)
+        return model.to(settings.device)
 
 
     def forward(self, x, lengths, intrinsics: torch.Tensor, extrinsics: torch.Tensor, diameters: torch.Tensor = None, bounce_token_labels: torch.Tensor = None):

@@ -5,10 +5,10 @@ from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
 from typing import Protocol
 
 
-class ModelType(StrEnum):
-    FullModel = ""
-    BounceModel = "_bm"
-    OriginalModel = "_om" # The model as implemented in the paper by Ponglertnapakorn & Suwajanakorn (2025)
+class ModelType(StrEnum): # Values are subfolder names
+    FullModel = "full"
+    BounceModel = "bounce"
+    OriginalModel = "original" # The model as implemented in the paper by Ponglertnapakorn & Suwajanakorn (2025)
 
 
 class TypedModel(Protocol):

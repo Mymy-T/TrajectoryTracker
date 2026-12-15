@@ -2,12 +2,10 @@ import argparse
 from convert_2d_to_3d.dataset import collate_func, DatasetType, TrajectoryReconstructionDataset
 from convert_2d_to_3d.model import TrajectoryReconstructionNetwork
 from convert_2d_to_3d.paths import Paths
-from convert_2d_to_3d.settings import device
 from convert_2d_to_3d.trainer import read_batch
 from convert_2d_to_3d.visualizer import plot_3d_trajectory
 import matplotlib.pyplot as plt
 import numpy as np
-import os
 import torch
 from torch.utils.data import DataLoader
 
@@ -38,11 +36,7 @@ def run_model(model_name, inference_example: tuple = None):
     else:
         example = inference_example
 
-    model = TrajectoryReconstructionNetwork(saved_bounce_model_name=f"{model_name}_bm")
-    saved_model_path = os.path.join(Paths().model_saves_folder, model_name, f"{model_name}.pt")
-    state_dict = torch.load(saved_model_path, weights_only=True, map_location=torch.device(device))
-    model.load_state_dict(state_dict)
-    model.to(device)
+    model = TrajectoryReconstructionNetwork.load_trained(model_name)
 
     model.eval()
 
