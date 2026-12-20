@@ -2,7 +2,9 @@ import argparse
 from convert_2d_to_3d.dataset import TrajectoryReconstructionDataset, DatasetType, collate_func
 from convert_2d_to_3d.loss import FullLoss, TrajectoryLoss
 from convert_2d_to_3d.model import TrajectoryReconstructionNetwork
+from convert_2d_to_3d.model_original import OriginalReconstructionNetwork
 from convert_2d_to_3d import settings
+from convert_2d_to_3d.model_utils import ModelType
 from convert_2d_to_3d.trainer import evaluate, read_batch
 from math import floor
 import matplotlib.pyplot as plt
@@ -14,14 +16,20 @@ from tqdm import tqdm
 def main():
     parser = argparse.ArgumentParser(description="Evaluate the loss metrics of a full trajectory reconstruction network.")
     parser.add_argument("--name", required=True, help="The name of the model. This should be a simple string, without extensions.")
-    parser.add_argument("--true-bounces", action="store_true", help="If included, evaluate utilizing the true bounce tokens instead of the predicted bounce tokens.")
+    parser.add_argument("--model-type", required=True, choices=["full", "original"], help="Choose the model type to evaluate (a full model with bounce prediction, or the original model as in the paper).")
+    parser.add_argument("--true-bounces", action="store_true", help="If included, evaluate utilizing the true bounce tokens instead of the predicted bounce tokens. Only if model-type is set to full.")
     parser.add_argument("--no-noise", action="store_true", help="If included, the model will be evaluated without noise in the trajectory.")
     parser.add_argument("--mse-histogram", action="store_true", help="Evaluate by plotting a histogram of the trajectory MSE values.")
     
     args = parser.parse_args()
 
     name = args.name
-    model = TrajectoryReconstructionNetwork.load_trained(name)
+    if args.model_type == "full":
+        model = TrajectoryReconstructionNetwork.load_trained(name)
+    else:
+        model = OriginalReconstructionNetwork.load_trained(name)
+        if args.true_bounces:
+            raise ValueError("--true-bounces won't work when model-type is set to 'original'")
 
     include_noise = not args.no_noise
     test_data = TrajectoryReconstructionDataset(DatasetType.test, noise_2d=include_noise)
@@ -49,10 +57,14 @@ def plot_trajectory_error_histogram(model: TrajectoryReconstructionNetwork, loss
         for batch in tqdm(data_loader):
             inputs, coord_labels, eot_labels, bounce_token_labels, lengths, intrinsics, extrinsics, diameters = read_batch(batch)
 
-            if true_bounces:
-                pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters, bounce_token_labels) # (N, L, 3), (N, L, 1)
-            else:
-                pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters) # (N, L, 3), (N, L, 1)
+            if model.model_type == ModelType.OriginalModel:
+                pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, coord_labels)
+
+            elif model.model_type == ModelType.FullModel:
+                if true_bounces:
+                    pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters, bounce_token_labels) # (N, L, 3), (N, L, 1)
+                else:
+                    pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters) # (N, L, 3), (N, L, 1)
             
             mse_vec = loss_fn(pred_coords, coord_labels, lengths) # (N,)
             mse_list += mse_vec.tolist()

@@ -8,7 +8,7 @@ def main():
     parser = argparse.ArgumentParser(description="Start/resume training a model.")
     parser.add_argument("--name", required=True, help="The name of the model, without extensions.")
     parser.add_argument("--type", required=True, choices=["full", "bounce", "original"], help="Specify type of model to train.")
-    parser.add_argument("--bounce-name", help="Required --type full is passed. Without extensios.")
+    parser.add_argument("--bounce-name", help="Required ONLY WHEN --type full is passed. Without extensions.")
     parser.add_argument("--resuming", action="store_true", help="Whether or not this training session should resume a halfway-trained model.")
     parser.add_argument("--maxtime", type=int, help="Max time before training will stop (in SECONDS). No time limit if not provided.")
     parser.add_argument("--maxcheckpoints", type=int, help="Max checkpoints of models to save before the worst performing one will be deleted upon completion of a training loop step. No limit if not provided.")

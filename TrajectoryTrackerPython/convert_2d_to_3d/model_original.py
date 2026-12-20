@@ -1,5 +1,6 @@
 from convert_2d_to_3d.model import EOTNetwork, HeightDeltaLSTM, HeightLSTM, RefinementNetwork
 from convert_2d_to_3d.model_utils import *
+from convert_2d_to_3d.paths import Paths
 from convert_2d_to_3d import settings
 import torch
 import torch.nn.functional as F
@@ -21,6 +22,14 @@ class OriginalReconstructionNetwork(nn.Module, TypedModel):
         self.refinement_network = RefinementNetwork()
 
         self.to(dtype=settings.torch_dtype)
+
+
+    @classmethod
+    def load_trained(cls, name: str):
+        model = cls()
+        state_dict = torch.load(Paths().model_path(ModelType.OriginalModel, name), weights_only=True, map_location=torch.device(settings.device))
+        model.load_state_dict(state_dict)
+        return model.to(settings.device)
 
 
     def forward(self, x, lengths, intrinsics: torch.Tensor, extrinsics: torch.Tensor, coord_labels: torch.Tensor):
