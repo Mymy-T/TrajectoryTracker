@@ -1,6 +1,6 @@
 import argparse
 from convert_2d_to_3d.dataset import TrajectoryReconstructionDataset, DatasetType, collate_func
-from convert_2d_to_3d.loss import FullLoss, TrajectoryLoss
+from convert_2d_to_3d.loss import FullLoss, TrajectoryLoss, GenericLoss
 from convert_2d_to_3d.model import TrajectoryReconstructionNetwork
 from convert_2d_to_3d.model_original import OriginalReconstructionNetwork
 from convert_2d_to_3d import settings
@@ -36,7 +36,6 @@ def main():
     running_on_cpu = (settings.device.type == "cpu")
     test_dataloader = DataLoader(test_data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
 
-
     if not args.mse_histogram:
         train_config = settings.Training().train_config
         loss_fn = FullLoss(eot_imbalance_weight=train_config.eot_imbalance_weight, loss_weights=train_config.loss_component_weights)
@@ -46,7 +45,7 @@ def main():
         plot_trajectory_error_histogram(model, loss_fn, test_dataloader, true_bounces=args.true_bounces)
 
 
-def plot_trajectory_error_histogram(model: TrajectoryReconstructionNetwork, loss_fn, data_loader, true_bounces):    
+def plot_trajectory_error_histogram(model: TrajectoryReconstructionNetwork, trajectory_loss_fn: TrajectoryLoss, data_loader, true_bounces):    
 
     model.eval()
 
@@ -55,19 +54,30 @@ def plot_trajectory_error_histogram(model: TrajectoryReconstructionNetwork, loss
     with torch.inference_mode():
 
         for batch in tqdm(data_loader):
-            inputs, coord_labels, eot_labels, bounce_token_labels, lengths, intrinsics, extrinsics, diameters = read_batch(batch)
 
-            if model.model_type == ModelType.OriginalModel:
-                pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, coord_labels)
+            model_inputs = read_batch(batch)
+            model_inputs["true_bounces"] = true_bounces
 
-            elif model.model_type == ModelType.FullModel:
-                if true_bounces:
-                    pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters, bounce_token_labels) # (N, L, 3), (N, L, 1)
-                else:
-                    pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters) # (N, L, 3), (N, L, 1)
+            outputs = model(model_inputs)
+
+            coord_preds = outputs["coords_refined"]
+            coord_labels = model_inputs["coord_labels"]
+            lengths = model_inputs["lengths"]
             
-            mse_vec = loss_fn(pred_coords, coord_labels, lengths) # (N,)
+            mse_vec = trajectory_loss_fn(coord_preds, coord_labels, lengths) # (N,)
             mse_list += mse_vec.tolist()
+
+            # inputs, coord_labels, eot_labels, bounce_token_labels, lengths, intrinsics, extrinsics, diameters = read_batch(batch)
+
+            # if model.model_type == ModelType.OriginalModel:
+            #     pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, coord_labels)
+
+            # elif model.model_type == ModelType.FullModel:
+            #     if true_bounces:
+            #         pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters, bounce_token_labels) # (N, L, 3), (N, L, 1)
+            #     else:
+            #         pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters) # (N, L, 3), (N, L, 1)
+            
         
     print(f"len(mse_list) = {len(mse_list)}")
     n_bins = floor(len(mse_list) / 30)

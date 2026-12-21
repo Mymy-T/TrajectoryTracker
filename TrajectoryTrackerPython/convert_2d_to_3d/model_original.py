@@ -30,16 +30,31 @@ class OriginalReconstructionNetwork(nn.Module, TypedModel):
         state_dict = torch.load(Paths().model_path(ModelType.OriginalModel, name), weights_only=True, map_location=torch.device(settings.device))
         model.load_state_dict(state_dict)
         return model.to(settings.device)
+        
+
+    def forward(self, inputs: dict) -> dict:
+        """
+        Inputs Must Contain:
+        - x is (N, L, 2); sequence of image coords
+        - lengths is (N,)
+        - intrinsics is (N, 3, 3)
+        - extrinsics is (N, 4, 4)
+        - coord_labels is (N, L, 3) - used only to obtain boundary heights
+
+        Important Output Keys:
+        - coords_refined is (N, L, 3)
+        - eot_logits is (N, L, 1)
+        - h_refined is (N, L, 1)
+        """
+
+        # Will throw a KeyError if any of these inputs is missing
+        x = inputs["coord_inputs"]
+        lengths = inputs["lengths"]
+        intrinsics = inputs["intrinsics"]
+        extrinsics = inputs["extrinsics"]
+        coord_labels = inputs["coord_labels"]
 
 
-    def forward(self, x, lengths, intrinsics: torch.Tensor, extrinsics: torch.Tensor, coord_labels: torch.Tensor):
-        """
-        x is (N, L, 2); sequence of image coords
-        lengths is (N,)
-        intrinsics is (N, 3, 3)
-        extrinsics is (N, 4, 4)
-        coord_labels is (N, L, 3) - used only to obtain boundary heights
-        """
         lengths = lengths.to(x.device)
         L = x.shape[1]
 
@@ -55,16 +70,28 @@ class OriginalReconstructionNetwork(nn.Module, TypedModel):
         epsilons = F.sigmoid(eot_logits)
 
         boundary_heights = boundary_heights_from_labels(coord_labels, lengths)
-        heights = self.height_network(p, delta_p, epsilons, lengths, boundary_heights) # (N, L, 1)
+        h_refined, (h_f, h_b, h) = self.height_network(p, delta_p, epsilons, lengths, boundary_heights) # All (N, L, 1)
 
-        coords = obtain_coords_from_height(c, d, heights) # Find intersection of ray with height to get 3d coords; (N, L, 3)
+        coords_unrefined = obtain_coords_from_height(c, d, h_refined) # Find intersection of ray with height to get 3d coords; (N, L, 3)
 
-        refinement_input = torch.cat((coords, p), dim=-1) # (N, L, 7)
+        refinement_input = torch.cat((coords_unrefined, p), dim=-1) # (N, L, 7)
         coord_deltas = self.refinement_network(refinement_input, lengths) # (N, L, 3)
 
-        final_coords = coords + coord_deltas
+        coords_refined = coords_unrefined + coord_deltas # Main output
 
-        return final_coords, eot_logits, heights # (N, L, 3), (N, L, 1), (N, L, 1)
+        output_dict = {
+            "eot_logits": eot_logits,
+            "epsilons": epsilons,
+            "h_f": h_f,
+            "h_b": h_b,
+            "h": h,
+            "h_refined": h_refined,
+            "coords_unrefined": coords_unrefined,
+            "coords_refined": coords_refined
+        }
+
+        return output_dict
+        # return final_coords, eot_logits, heights # (N, L, 3), (N, L, 1), (N, L, 1)
     
 
 # MARK: Height Network
@@ -111,7 +138,7 @@ class HeightNetwork(nn.Module):
         lstm_height_input = torch.concatenate((p, h), dim=-1)
         h_refined = self.lstm_height(lstm_height_input, lengths) # (N, L, 1)
 
-        return h_refined  # (N, L, 1)
+        return h_refined, (h_f, h_b, h)  # All (N, L, 1); the tuple is used when evaluating this specific height components
 
 
 def boundary_heights_from_labels(coord_labels, lengths):

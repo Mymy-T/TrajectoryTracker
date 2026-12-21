@@ -52,14 +52,35 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
         return model.to(settings.device)
 
 
-    def forward(self, x, lengths, intrinsics: torch.Tensor, extrinsics: torch.Tensor, diameters: torch.Tensor = None, bounce_token_labels: torch.Tensor = None):
+    def forward(self, inputs: dict) -> dict:
         """
-        x is (N, L, 2); sequence of image coords
-        lengths is (N,)
-        intrinsics is (N, 3, 3)
-        extrinsics is (N, 4, 4)
-        diameters is (N, 2); only required when settings.estimate_height_from_diameter is enabled
+        Inputs Must Contain:
+        - x is (N, L, 2); sequence of image coords
+        - lengths is (N,)
+        - intrinsics is (N, 3, 3)
+        - extrinsics is (N, 4, 4)
+        - diameters is (N, 2); only required when settings.estimate_height_from_diameter is enabled
+        - bounce_token_labels is (N, L, 1); only required when true_bounces flag is true
+
+        Important Output Keys:
+        - coords_refined is (N, L, 3)
+        - eot_logits is (N, L, 1)
+        - h_refined is (N, L, 1)
         """
+
+        # Will throw a KeyError if any of these inputs is missing
+        x = inputs["coord_inputs"]
+        lengths = inputs["lengths"]
+        intrinsics = inputs["intrinsics"]
+        extrinsics = inputs["extrinsics"]
+
+        if settings.estimate_height_from_diameter:
+            diameters = inputs["diameters"]
+        
+        true_bounces = inputs["true_bounces"]
+        bounce_token_labels = inputs["bounce_token_labels"] if true_bounces else None
+
+
         lengths = lengths.to(x.device)
         L = x.shape[1]
 
@@ -76,6 +97,7 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
             bounce_tokens = F.sigmoid(bounce_logits)
         else: # Teacher forcing; used during training, as the bounce detection network is trained separately
             bounce_tokens = bounce_token_labels # (N, L, 1)
+            bounce_logits = None # Since it needs to be present in output_dict
 
         bounce_positions = obtain_bounce_positions(bounce_tokens, lengths, self.model_settings.bounce_token_min_prob, self.model_settings.bounce_token_nms_radius) # (N, L, 1)
 
@@ -88,20 +110,36 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
         else:
             boundary_heights = torch.zeros((x.shape[0], 2), dtype=x.dtype, device=x.device) # (N, 2); the height accumulators then start from 0, as in the original formulation
 
-        heights = self.height_network(p, delta_p, epsilons, lengths, boundary_heights, bounce_positions) # (N, L, 1)
+        # NOTE: h_f and h_b aren't full length and their lengths aren't necessarily equal to each other either, since each is accumulated in its respective direction from the first and last bounces respectively
+        h_refined, (h_f, h_b, h) = self.height_network(p, delta_p, epsilons, lengths, boundary_heights, bounce_positions) # (N, L, 1)
 
-        coords = obtain_coords_from_height(c, d, heights) # Find intersection of ray with height to get 3d coords; (N, L, 3)
+        coords_unrefined = obtain_coords_from_height(c, d, h_refined) # Find intersection of ray with height to get 3d coords; (N, L, 3)
 
-        refinement_input = torch.cat((coords, p), dim=-1) # (N, L, 7)
+        refinement_input = torch.cat((coords_unrefined, p), dim=-1) # (N, L, 7)
         coord_deltas = self.refinement_network(refinement_input, lengths) # (N, L, 3)
 
-        final_coords = coords + coord_deltas
+        coords_refined = coords_unrefined + coord_deltas
 
-        return final_coords, eot_logits, heights # (N, L, 3), (N, L, 1), (N, L, 1)
+        output_dict = {
+            "eot_logits": eot_logits,
+            "epsilons": epsilons,
+            "bounce_logits": bounce_logits,
+            "bounce_tokens": bounce_tokens, # Will be the same as ground truth if bounce_logits is None
+            "h_f": h_f,
+            "h_b": h_b,
+            "h": h,
+            "h_refined": h_refined,
+            "coords_unrefined": coords_unrefined,
+            "coords_refined": coords_refined
+        }
+
+        return output_dict
+
+        # return final_coords, eot_logits, heights # (N, L, 3), (N, L, 1), (N, L, 1)
 
 
 # MARK: Full Bounce Network
-class FullBounceNetwork(nn.Module, TypedModel):
+class FullBounceNetwork(nn.Module, TypedModel): # Trained separately, since it's output isn't fed directly through model (it's just for segmentation of each physical trajectory from the larger rally)
 
     def __init__(self):
         super().__init__()
@@ -112,11 +150,23 @@ class FullBounceNetwork(nn.Module, TypedModel):
         self.to(dtype=settings.torch_dtype)
     
 
-    def forward(self, x, lengths, intrinsics: torch.Tensor, extrinsics: torch.Tensor):
+    def forward(self, inputs: dict) -> dict:
         """
-        - See TrajectoryReconstructionNetwork for docs on params
-        - Returns logits, not probabilities; use sigmoid to transform them into probs
+        Inputs Must Contain:
+        x is (N, L, 2); sequence of image coords
+        lengths is (N,)
+        intrinsics is (N, 3, 3)
+        extrinsics is (N, 4, 4)
+
+        Important Output Keys:
+        bounce_logits is (N, L, 1)
         """
+        # Will throw a KeyError if any of these inputs is missing
+        x = inputs["coord_inputs"]
+        lengths = inputs["lengths"]
+        intrinsics = inputs["intrinsics"]
+        extrinsics = inputs["extrinsics"]
+
         lengths = lengths.to(x.device)
         L = x.shape[1]
 
@@ -128,13 +178,16 @@ class FullBounceNetwork(nn.Module, TypedModel):
         delta_p = mask(delta_p, lengths, L, remove_last_step=True) # Zero every padded position and each sequence's own last real step (no P_t+1 for last step); (N, L, 4)
 
         bounce_logits = self.bounce_network(delta_p, lengths) # (N, L, 1)
-        
-        return bounce_logits
 
+        output_dict = {
+            "bounce_logits": bounce_logits
+        }
+        
+        return output_dict
 
 
 # MARK: Bounce Network
-class BounceNetwork(nn.Module): # Trained separately, since it's output isn't fed directly through model (it's just for segmentation of each physical trajectory from the larger rally)
+class BounceNetwork(nn.Module):
 
     def __init__(self):
         super().__init__()
@@ -166,7 +219,6 @@ class BounceNetwork(nn.Module): # Trained separately, since it's output isn't fe
         bounce_logits = self.fc_network(lstm_out_0 + lstm_out_2) # (N, L, 1); add residual from lstm_0
 
         return bounce_logits  # (N, L, 1)
-
 
 
 # MARK: EOT Network
@@ -225,9 +277,6 @@ class HeightNetwork(nn.Module):
         - lengths is (N,)
         - boundary_heights is (N, 2)
         - bounce_positions is (N, L, 1)
-
-        Returns
-        - h_refined, which is (N, L, 1) and a first estimate of the height
         """
         N, L = p.shape[0], p.shape[1]
 
@@ -263,7 +312,7 @@ class HeightNetwork(nn.Module):
         lstm_height_input = torch.concatenate((p, h), dim=-1)
         h_refined = self.lstm_height(lstm_height_input, lengths) # (N, L, 1)
 
-        return h_refined  # (N, L, 1)
+        return h_refined, (h_f, h_b, h)  # All (N, L, 1)
 
 
 # MARK: Height Delta LSTM

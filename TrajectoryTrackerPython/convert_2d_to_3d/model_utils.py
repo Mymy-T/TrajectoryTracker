@@ -11,8 +11,10 @@ class ModelType(StrEnum): # Values are subfolder names
     OriginalModel = "original" # The model as implemented in the paper by Ponglertnapakorn & Suwajanakorn (2025)
 
 
-class TypedModel(Protocol):
+class TypedModel(Protocol): # All models used in other scripts must conform to this
     model_type: ModelType
+
+    def forward(self, inputs: dict) -> dict: ...
 
 
 
