@@ -5,7 +5,6 @@ from convert_2d_to_3d.physics import generate_sample_trajectory
 from convert_2d_to_3d import settings
 from convert_2d_to_3d.visualizer import overlay_trajectory_on_image, plot_2d_trajectory
 import cv2
-from enum import Enum
 import json
 import math
 import numpy as np

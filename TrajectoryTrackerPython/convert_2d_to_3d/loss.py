@@ -1,6 +1,19 @@
+from convert_2d_to_3d.model_utils import ModelType
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from typing import Any, Protocol
+
+
+
+class GenericLoss(Protocol): # All losses/metrics used in other scripts must conform to this
+
+    def forward(self, outputs: dict) -> tuple[Any, Any]: ...
+    """
+    Returns:
+    - total_loss - key scalar loss value
+    - loss_components - dictionary of loss components
+    """
 
 
 def _build_length_mask(lengths, max_len):
@@ -13,7 +26,7 @@ def _build_length_mask(lengths, max_len):
 
 
 
-class FullLoss(nn.Module):
+class FullLoss(nn.Module, GenericLoss):
 
     def __init__(self, eot_imbalance_weight, loss_weights):
 
@@ -31,20 +44,31 @@ class FullLoss(nn.Module):
         self.height_loss_fn = HeightLoss()
 
     
-    def forward(self, coords, eps, intermediate_heights, target_coords, target_eps, lengths):
+    def forward(self, outputs: dict):
         """
-        - eps & target_eps are (N, L, 1)
-        - coords & target_coords are (N, L, 3)
-        - intermediate_heights is (N, L, 1)
+        Outputs Must Contain:
+        - eot_logits is (N, L, 1)
+        - eot_labels is (N, L, 1)
+        - coords_refined is (N, L, 3)
+        - coord_labels is (N, L, 3)
+        - h_refined is (N, L, 1)
         - lengths is (N,)
         """
+        # Will throw a KeyError if any of these inputs is missing
+        eot_logits = outputs["eot_logits"]
+        eot_labels = outputs["eot_labels"]
+        coords_refined = outputs["coords_refined"]
+        coord_labels = outputs["coord_labels"]
+        h_refined = outputs["h_refined"]
+        lengths = outputs["lengths"]
 
-        eot_loss = self.eot_loss_fn(eps, target_eps, lengths)
-        trajectory_loss = self.trajectory_loss_fn(coords, target_coords, lengths)
-        below_ground_loss = self.below_ground_loss_fn(coords, lengths)
 
-        target_heights = target_coords[:, :, 1].unsqueeze(-1)
-        height_loss = self.height_loss_fn(intermediate_heights, target_heights, lengths)
+        eot_loss = self.eot_loss_fn(eot_logits, eot_labels, lengths)
+        trajectory_loss = self.trajectory_loss_fn(coords_refined, coord_labels, lengths)
+        below_ground_loss = self.below_ground_loss_fn(coords_refined, lengths)
+
+        target_heights = coord_labels[:, :, 1].unsqueeze(-1)
+        height_loss = self.height_loss_fn(h_refined, target_heights, lengths)
 
         total_loss = (self.loss_weights[0] * eot_loss) + (self.loss_weights[1] * trajectory_loss) + (self.loss_weights[2] * below_ground_loss)
         loss_components = {"EOT Loss": eot_loss, "Trajectory Loss": trajectory_loss, "Below Ground Loss": below_ground_loss, "Height Loss (not used/included)": height_loss}
@@ -78,26 +102,51 @@ class EOTLoss(nn.Module):
         return bce[mask].sum() / mask.sum().clamp(min=1)
     
 
-class BounceTokenLoss(nn.Module):
+class BounceTokenLoss(nn.Module, GenericLoss):
 
     def __init__(self, imbalance_weight):
         super().__init__()
         self.imbalance_weight = imbalance_weight
     
 
-    def forward(self, pred, target, lengths):
+    def forward(self, outputs: dict):
         """
-        - pred is (N, L, 1)
-        - target is (N, L, 1)
+        Outputs Must Contain:
+        - bounce_logits is (N, L, 1)
+        - bounce_token_labels is (N, L, 1)
         - lengths is (N,)
         """
-        pred = pred.squeeze(-1) # (N, L)
-        target = target.squeeze(-1) # (N, L)
-        pos_weight = torch.tensor(self.imbalance_weight, device=pred.device, dtype=pred.dtype)
-        bce = F.binary_cross_entropy_with_logits(pred, target, pos_weight=pos_weight, reduction="none") # (N, L)
-        mask = _build_length_mask(lengths, pred.shape[1]) # (N, L)
-        return bce[mask].sum() / mask.sum().clamp(min=1), {} # Extra dict represents loss components, which is empty in this case
+        # Will throw a KeyError if any of these inputs is missing
+        bounce_logits = outputs["bounce_logits"]
+        bounce_token_labels = outputs["bounce_token_labels"]
+        lengths = outputs["lengths"]
+
+
+        bounce_logits = bounce_logits.squeeze(-1) # (N, L)
+        bounce_token_labels = bounce_token_labels.squeeze(-1) # (N, L)
+        pos_weight = torch.tensor(self.imbalance_weight, device=bounce_logits.device, dtype=bounce_logits.dtype)
+        bce = F.binary_cross_entropy_with_logits(bounce_logits, bounce_token_labels, pos_weight=pos_weight, reduction="none") # (N, L)
+        mask = _build_length_mask(lengths, bounce_logits.shape[1]) # (N, L)
+
+        total_loss = bce[mask].sum() / mask.sum().clamp(min=1)
+        loss_components = {}
+
+        return total_loss, loss_components
     
+
+class FBHeightAccumulationLoss(nn.Module):
+
+    def __init__(self, model_type: ModelType):
+        super().__init__()
+        self.model_type = model_type
+
+    
+    def forward(self, h_acc, lengths, bounce_positions: tuple = None):
+        """
+        h_acc is (N, l, 1); l <= L
+
+        """
+        pass
 
 
 class HeightLoss(nn.Module): # A loss for the intermediate heights within the network
@@ -124,12 +173,13 @@ class TrajectoryLoss(nn.Module):
         self.return_vector = return_vector
 
 
-    def forward(self, pred, target, lengths):
+    def forward(self, coord_preds, coord_labels, lengths):
         """
-        - pred & target are (N, L, 3)
+        - coord_preds is (N, L, 3); either coords_refined OR coords_unrefined
+        - coord_labels is (N, L, 3)
         - lengths is (N,)
         """
-        sq_diffs = F.mse_loss(pred, target, reduction="none") # (N, L, 3)
+        sq_diffs = F.mse_loss(coord_preds, coord_labels, reduction="none") # (N, L, 3)
         per_timestep_error = torch.sum(sq_diffs, dim=-1) # (N, L) 
         mask = _build_length_mask(lengths, per_timestep_error.shape[1]) # (N, L)
 
@@ -165,3 +215,59 @@ class BelowGroundLoss(nn.Module):
         error = y_coords_copy.sum() / num_negative_y
 
         return error
+
+
+# MARK: Non-Training Metrics
+class FullComponentLoss(nn.Module, GenericLoss):
+
+    def __init__(self, model_type: ModelType):
+
+        super().__init__()
+
+        self.fb_height_accumulation_loss_fn = FBHeightAccumulationLoss(model_type) # TODO: args
+        self.height_loss_fn = HeightLoss()
+        self.trajectory_loss_fn = TrajectoryLoss()
+
+    
+    def forward(self, outputs: dict):
+        """
+        Outputs Must Contain:
+        - eot_logits is (N, L, 1)
+        - eot_labels is (N, L, 1)
+        - h_f is (N, L, 1)
+        - h_b is (N, L, 1)
+        - h is (N, L, 1)
+        - h_refined is (N, L, 1)
+        - coords_unrefined is (N, L, 3)
+        - coords_refined is (N, L, 3)
+        - coord_labels is (N, L, 3)
+        - lengths is (N,)
+        """
+        # Will throw a KeyError if any of these inputs is missing
+        eot_logits = outputs["eot_logits"]
+        eot_labels = outputs["eot_labels"]
+        h_f = outputs["h_f"]
+        h_b = outputs["h_b"]
+        h = outputs["h"]
+        h_refined = outputs["h_refined"]
+        coords_unrefined = outputs["coords_unrefined"]
+        coords_refined = outputs["coords_refined"]
+        coord_labels = outputs["coord_labels"]
+        lengths = outputs["lengths"]
+
+        # TODO: EOT F1; don't use BCE since its hard to interpret
+        # TODO: h_f loss
+        # TODO: h_b loss
+
+        height_labels = coord_labels[:, :, 1].unsqueeze(-1)
+        h_loss =  self.height_loss_fn(h, height_labels, lengths)
+        h_refined_loss = self.height_loss_fn(h_refined, height_labels, lengths)
+
+        coords_unrefined_loss = self.trajectory_loss_fn(coords_unrefined, coord_labels, lengths)
+        coords_refined_loss = self.trajectory_loss_fn(coords_refined, coord_labels, lengths)
+        
+
+        total_loss = coords_refined_loss
+        loss_components = {"h": h_loss, "h_refined": h_refined_loss, "coords_unrefined": coords_unrefined_loss, "coords_refined": coords_refined_loss}
+
+        return total_loss, loss_components

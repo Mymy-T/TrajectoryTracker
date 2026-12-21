@@ -1,4 +1,4 @@
-from convert_2d_to_3d.model import TypedModel, ModelType
+from convert_2d_to_3d.model_utils import TypedModel, ModelType
 from convert_2d_to_3d import settings
 import os
 import pandas as pd
@@ -18,7 +18,7 @@ def _get_selection_loss(model: TypedModel, total_loss, loss_components):
     Return the scalar loss used for comparing model performance
     """
     match model.model_type:
-        case ModelType.FullModel:
+        case ModelType.FullModel | ModelType.OriginalModel:
             selection_loss = loss_components["Trajectory Loss"]
         case ModelType.BounceModel:
             selection_loss = total_loss
