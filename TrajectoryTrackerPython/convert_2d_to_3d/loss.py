@@ -1,11 +1,19 @@
+from convert_2d_to_3d.model_utils import ModelType
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Protocol
+from typing import Any, Protocol
 
-class GenericLoss(Protocol): # All losses used in other scripts must conform to this
 
-    def forward(self, outputs: dict): ...
+
+class GenericLoss(Protocol): # All losses/metrics used in other scripts must conform to this
+
+    def forward(self, outputs: dict) -> tuple[Any, Any]: ...
+    """
+    Returns:
+    - total_loss - key scalar loss value
+    - loss_components - dictionary of loss components
+    """
 
 
 def _build_length_mask(lengths, max_len):
@@ -39,12 +47,12 @@ class FullLoss(nn.Module, GenericLoss):
     def forward(self, outputs: dict):
         """
         Outputs Must Contain:
-        eot_logits is (N, L, 1)
-        eot_labels is (N, L, 1)
-        coords_refined is (N, L, 3)
-        coord_labels is (N, L, 3)
-        h_refined is (N, L, 1)
-        lengths is (N,)
+        - eot_logits is (N, L, 1)
+        - eot_labels is (N, L, 1)
+        - coords_refined is (N, L, 3)
+        - coord_labels is (N, L, 3)
+        - h_refined is (N, L, 1)
+        - lengths is (N,)
         """
         # Will throw a KeyError if any of these inputs is missing
         eot_logits = outputs["eot_logits"]
@@ -104,9 +112,9 @@ class BounceTokenLoss(nn.Module, GenericLoss):
     def forward(self, outputs: dict):
         """
         Outputs Must Contain:
-        bounce_logits is (N, L, 1)
-        bounce_token_labels is (N, L, 1)
-        lengths is (N,)
+        - bounce_logits is (N, L, 1)
+        - bounce_token_labels is (N, L, 1)
+        - lengths is (N,)
         """
         # Will throw a KeyError if any of these inputs is missing
         bounce_logits = outputs["bounce_logits"]
@@ -127,7 +135,18 @@ class BounceTokenLoss(nn.Module, GenericLoss):
     
 
 class FBHeightAccumulationLoss(nn.Module):
-    pass # TODO
+
+    def __init__(self, model_type: ModelType):
+        super().__init__()
+        self.model_type = model_type
+
+    
+    def forward(self, h_acc, lengths, bounce_positions: tuple = None):
+        """
+        h_acc is (N, l, 1); l <= L
+
+        """
+        pass
 
 
 class HeightLoss(nn.Module): # A loss for the intermediate heights within the network
@@ -198,14 +217,14 @@ class BelowGroundLoss(nn.Module):
         return error
 
 
-
+# MARK: Non-Training Metrics
 class FullComponentLoss(nn.Module, GenericLoss):
 
-    def __init__(self):
+    def __init__(self, model_type: ModelType):
 
         super().__init__()
 
-        self.fb_height_accumulation_loss_fn = FBHeightAccumulationLoss() # TODO: args
+        self.fb_height_accumulation_loss_fn = FBHeightAccumulationLoss(model_type) # TODO: args
         self.height_loss_fn = HeightLoss()
         self.trajectory_loss_fn = TrajectoryLoss()
 
@@ -213,16 +232,16 @@ class FullComponentLoss(nn.Module, GenericLoss):
     def forward(self, outputs: dict):
         """
         Outputs Must Contain:
-        eot_logits is (N, L, 1)
-        eot_labels is (N, L, 1)
-        h_f is (N, L, 1)
-        h_b is (N, L, 1)
-        h is (N, L, 1)
-        h_refined is (N, L, 1)
-        coords_unrefined is (N, L, 3)
-        coords_refined is (N, L, 3)
-        coord_labels is (N, L, 3)
-        lengths is (N,)
+        - eot_logits is (N, L, 1)
+        - eot_labels is (N, L, 1)
+        - h_f is (N, L, 1)
+        - h_b is (N, L, 1)
+        - h is (N, L, 1)
+        - h_refined is (N, L, 1)
+        - coords_unrefined is (N, L, 3)
+        - coords_refined is (N, L, 3)
+        - coord_labels is (N, L, 3)
+        - lengths is (N,)
         """
         # Will throw a KeyError if any of these inputs is missing
         eot_logits = outputs["eot_logits"]

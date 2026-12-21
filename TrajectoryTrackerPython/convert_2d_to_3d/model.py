@@ -103,7 +103,7 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
 
         eot_input = delta_p # (N, L, 4)
         eot_logits = self.eot_network(eot_input, lengths) # (N, L, 1)
-        epsilons = F.sigmoid(eot_logits)
+        eot_tokens = F.sigmoid(eot_logits)
 
         if settings.estimate_height_from_diameter:
             boundary_heights = estimate_height_from_diameters(c, d, diameters, intrinsics, lengths) # (N, 2)
@@ -111,7 +111,7 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
             boundary_heights = torch.zeros((x.shape[0], 2), dtype=x.dtype, device=x.device) # (N, 2); the height accumulators then start from 0, as in the original formulation
 
         # NOTE: h_f and h_b aren't full length and their lengths aren't necessarily equal to each other either, since each is accumulated in its respective direction from the first and last bounces respectively
-        h_refined, (h_f, h_b, h) = self.height_network(p, delta_p, epsilons, lengths, boundary_heights, bounce_positions) # (N, L, 1)
+        h_refined, (h_f, h_b, h) = self.height_network(p, delta_p, eot_tokens, lengths, boundary_heights, bounce_positions) # (N, L, 1)
 
         coords_unrefined = obtain_coords_from_height(c, d, h_refined) # Find intersection of ray with height to get 3d coords; (N, L, 3)
 
@@ -122,7 +122,7 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
 
         output_dict = {
             "eot_logits": eot_logits,
-            "epsilons": epsilons,
+            "eot_tokens": eot_tokens,
             "bounce_logits": bounce_logits,
             "bounce_tokens": bounce_tokens, # Will be the same as ground truth if bounce_logits is None
             "h_f": h_f,

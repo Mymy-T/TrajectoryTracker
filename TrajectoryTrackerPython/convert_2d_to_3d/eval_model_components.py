@@ -1,11 +1,12 @@
 import argparse
-
 from convert_2d_to_3d import settings
 from convert_2d_to_3d.dataset import TrajectoryReconstructionDataset, DatasetType, collate_func
 from convert_2d_to_3d.loss import FullComponentLoss
 from convert_2d_to_3d.model import TrajectoryReconstructionNetwork
 from convert_2d_to_3d.model_original import OriginalReconstructionNetwork
-from convert_2d_to_3d.trainer import evaluate
+from convert_2d_to_3d.trainer import evaluate, read_batch
+import matplotlib.pyplot as plt
+import torch
 from torch.utils.data import DataLoader
 
 import code
@@ -25,35 +26,82 @@ def main():
     else:
         model = OriginalReconstructionNetwork.load_trained(args.name)
 
-    loss_fn = FullComponentLoss()
+    loss_fn = FullComponentLoss(model.model_type)
 
     test_data = TrajectoryReconstructionDataset(DatasetType.test, noise_2d=True)
     running_on_cpu = (settings.device.type == "cpu")
-    test_dataloader = DataLoader(test_data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
-    
 
-    final_trajectory_loss, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=True)
-    selected_loss = 0.0
+    if args.eval_type == "avg":
 
-    if component == "all":
-        for key, value in loss_components.items():
-            print(f"{key} loss: {value:.4f}")
+        test_dataloader = DataLoader(test_data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
+        final_trajectory_loss, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=True)
+        selected_loss = 0.0
+
+        if component == "all":
+            for key, value in loss_components.items():
+                print(f"{key} loss: {value:.4f}")
+
+        else:
+            if component == "eot":
+                pass
+            elif component == "h_f":
+                pass
+            elif component == "h_b":
+                pass
+            elif component == "h":
+                selected_loss = loss_components["h"]
+            elif component == "h_refined":
+                selected_loss = loss_components["h_refined"]
+            elif component == "coords_unrefined":
+                selected_loss = loss_components["coords_unrefined"]
             
-    else:
-        if component == "eot":
-            pass
-        elif component == "h_f":
-            pass
-        elif component == "h_b":
-            pass
-        elif component == "h":
-            selected_loss = loss_components["h"]
-        elif component == "h_refined":
-            selected_loss = loss_components["h_refined"]
-        elif component == "coords_unrefined":
-            selected_loss = loss_components["coords_unrefined"]
+            print(f"{component} loss: {selected_loss:.4f}")
         
-        print(f"{component} loss: {selected_loss:.4f}")
+    elif args.eval_type == "example":
+
+        test_dataloader = DataLoader(test_data, batch_size=1, pin_memory=(not running_on_cpu), collate_fn=collate_func)
+
+        model.eval()
+
+        batch = next(iter(test_dataloader))
+        model_inputs = read_batch(batch)
+        model_inputs["true_bounces"] = False
+
+        outputs = model(model_inputs)
+
+        if component == "eot":
+            output = outputs["eot_tokens"].squeeze(0).squeeze(-1) # (L,)
+            labels = model_inputs["eot_labels"].squeeze(0).squeeze(-1)
+        elif component == "h_f":
+            output = outputs["h_f"].squeeze(0).squeeze(-1) # (L,)
+            labels = model_inputs["coord_labels"][0, :, 1]
+        elif component == "h_b":
+            output = outputs["h_b"].squeeze(0).squeeze(-1) # (L,)
+            labels = model_inputs["coord_labels"][0, :, 1]
+        elif component == "h":
+            output = outputs["h"].squeeze(0).squeeze(-1) # (L,)
+            labels = model_inputs["coord_labels"][0, :, 1]
+        elif component == "h_refined":
+            output = outputs["h_refined"].squeeze(0) # (L, 3)
+            labels = model_inputs["coord_labels"][0, :, 1]
+        elif component == "coords_unrefined":
+            output = outputs["coords_unrefined"].squeeze(0) # (L, 3)
+            labels = model_inputs["coord_labels"].squeeze(0)
+
+        L = output.shape[0]
+        sequence = torch.arange(1, L+1)
+
+        if component == "coords_unrefined":
+            pass # TODO: 3 subplots
+        else:
+            plt.scatter(sequence.cpu().detach().numpy(), output.cpu().detach().numpy(), c="blue", label="Predictions")
+            plt.scatter(sequence.cpu().detach().numpy(), labels.cpu().detach().numpy(), c="green", label="Labels")
+            plt.xlabel("Frame #")
+            plt.ylabel(component)
+            plt.legend()
+
+        plt.show()
+        print(output)
 
     # code.interact(local=locals())
 
