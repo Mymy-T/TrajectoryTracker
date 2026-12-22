@@ -1,9 +1,10 @@
+from convert_2d_to_3d.model import obtain_acc_endpoints
 from convert_2d_to_3d.model_utils import ModelType
+from enum import Enum
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Any, Protocol
-
 
 
 class GenericLoss(Protocol): # All losses/metrics used in other scripts must conform to this
@@ -14,6 +15,12 @@ class GenericLoss(Protocol): # All losses/metrics used in other scripts must con
     - total_loss - key scalar loss value
     - loss_components - dictionary of loss components
     """
+
+
+class AccumulationType(Enum):
+    Original = 0
+    FullForward = 1
+    FullBackward = 2
 
 
 def _build_length_mask(lengths, max_len):
@@ -136,17 +143,42 @@ class BounceTokenLoss(nn.Module, GenericLoss):
 
 class FBHeightAccumulationLoss(nn.Module):
 
-    def __init__(self, model_type: ModelType):
+    def __init__(self):
         super().__init__()
-        self.model_type = model_type
-
     
-    def forward(self, h_acc, lengths, bounce_positions: tuple = None):
+    def forward(self, h_acc, h_labels, lengths, accumulation_type: AccumulationType, bounce_positions: torch.Tensor = None):
         """
-        h_acc is (N, l, 1); l <= L
+        - h_acc is (N, L, 1)
+        - h_labels is (N, L, 1)
+        - lengths is (N,)
+        - bounce_positions is (N, L, 1) if passed
+        """
+        sq_diffs = F.mse_loss(h_acc, h_labels, reduction="none").squeeze(-1) # (N, L)
+        padding_mask = _build_length_mask(lengths, sq_diffs.shape[1]) # (N, L); True at valid steps
 
-        """
-        pass
+        if accumulation_type == AccumulationType.Original:
+            mse = sq_diffs[padding_mask].sum() / padding_mask.sum().clamp(min=1)
+
+        else:
+
+            if bounce_positions is None:
+                raise ValueError("bounce_positions must be passed if accumulation_typs is not Original")
+            
+            N, L = bounce_positions.shape[0], bounce_positions.shape[1]
+            starts, ends = obtain_acc_endpoints(bounce_positions, lengths) # (N, L)
+            positions = torch.arange(L, device=bounce_positions.device, dtype=bounce_positions.dtype).unsqueeze(0) # (1, L); zero-indexed
+            positions = positions.expand(N, L)
+
+            if accumulation_type == AccumulationType.FullForward:
+                acc_mask = torch.where(positions < starts, False, True) # True if valid
+            elif accumulation_type == AccumulationType.FullBackward:
+                acc_mask = torch.where(positions > ends, False, True)
+            
+            combined_mask = padding_mask & acc_mask
+
+            mse = sq_diffs[combined_mask].sum() / combined_mask.sum().clamp(min=1)
+        
+        return mse
 
 
 class HeightLoss(nn.Module): # A loss for the intermediate heights within the network
@@ -218,13 +250,16 @@ class BelowGroundLoss(nn.Module):
 
 
 # MARK: Non-Training Metrics
+# Don't use these when training (may not have gradients)
 class FullComponentLoss(nn.Module, GenericLoss):
 
     def __init__(self, model_type: ModelType):
 
         super().__init__()
 
-        self.fb_height_accumulation_loss_fn = FBHeightAccumulationLoss(model_type) # TODO: args
+        self.model_type = model_type
+
+        self.fb_height_accumulation_loss_fn = FBHeightAccumulationLoss() # TODO: args
         self.height_loss_fn = HeightLoss()
         self.trajectory_loss_fn = TrajectoryLoss()
 
@@ -242,6 +277,7 @@ class FullComponentLoss(nn.Module, GenericLoss):
         - coords_refined is (N, L, 3)
         - coord_labels is (N, L, 3)
         - lengths is (N,)
+        - bounce_positions is (N, L, 1); only needed if model type is Full
         """
         # Will throw a KeyError if any of these inputs is missing
         eot_logits = outputs["eot_logits"]
@@ -260,6 +296,16 @@ class FullComponentLoss(nn.Module, GenericLoss):
         # TODO: h_b loss
 
         height_labels = coord_labels[:, :, 1].unsqueeze(-1)
+        
+        if self.model_type == ModelType.OriginalModel:
+            h_f_loss = self.fb_height_accumulation_loss_fn(h_f, height_labels, lengths, AccumulationType.Original)
+            h_b_loss = self.fb_height_accumulation_loss_fn(h_b, height_labels, lengths, AccumulationType.Original)
+
+        elif self.model_type == ModelType.FullModel:
+            bounce_positions = outputs["bounce_positions"]
+            h_f_loss = self.fb_height_accumulation_loss_fn(h_f, height_labels, lengths, AccumulationType.FullForward, bounce_positions)
+            h_b_loss = self.fb_height_accumulation_loss_fn(h_b, height_labels, lengths, AccumulationType.FullBackward, bounce_positions)
+
         h_loss =  self.height_loss_fn(h, height_labels, lengths)
         h_refined_loss = self.height_loss_fn(h_refined, height_labels, lengths)
 
@@ -268,6 +314,6 @@ class FullComponentLoss(nn.Module, GenericLoss):
         
 
         total_loss = coords_refined_loss
-        loss_components = {"h": h_loss, "h_refined": h_refined_loss, "coords_unrefined": coords_unrefined_loss, "coords_refined": coords_refined_loss}
+        loss_components = {"h_f": h_f_loss, "h_b": h_b_loss, "h": h_loss, "h_refined": h_refined_loss, "coords_unrefined": coords_unrefined_loss, "coords_refined": coords_refined_loss}
 
         return total_loss, loss_components

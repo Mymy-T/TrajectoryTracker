@@ -52,7 +52,7 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
         return model.to(settings.device)
 
 
-    def forward(self, inputs: dict) -> dict:
+    def forward(self, inputs: dict) -> dict: # TODO: return small subset when training if high computational cost for return everything
         """
         Inputs Must Contain:
         - x is (N, L, 2); sequence of image coords
@@ -125,6 +125,7 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
             "eot_tokens": eot_tokens,
             "bounce_logits": bounce_logits,
             "bounce_tokens": bounce_tokens, # Will be the same as ground truth if bounce_logits is None
+            "bounce_positions": bounce_positions,
             "h_f": h_f,
             "h_b": h_b,
             "h": h,
@@ -291,13 +292,9 @@ class HeightNetwork(nn.Module):
         h_b = reverse_valid_prefix(h_b, lengths) # Reverse it again back to proper order
 
         # Blend h_f and h_b when possible to get best estimate for h
-        start_positions = bounce_positions.argmax(dim=1) # Is 0 if no bounces (since it always returns the index of the first largest number); (N, 1)
-        end_positions = lengths.unsqueeze(-1) - 1 - reverse_valid_prefix(bounce_positions, lengths).argmax(dim=1) # Is lengths - 1 if no bounces (since the argmax always returns the index of the first largest number, which is 0 in the case of no bounces, end_position would be lengths - 1 in that case); (N, 1)
-
         positions = torch.arange(L, device=p.device, dtype=p.dtype).unsqueeze(0) # (1, L); zero-indexed
         positions = positions.expand(N, L) # All (N, L)
-        starts = start_positions.expand(N, L)
-        ends = end_positions.expand(N, L)
+        starts, ends = obtain_acc_endpoints(bounce_positions, lengths)
         l = lengths.unsqueeze(-1).expand(N, L)
 
         w = torch.zeros((N, L), device=p.device, dtype=p.dtype) # Weight for h_b; weight for h_f is 1 - w
@@ -465,6 +462,25 @@ def obtain_bounce_positions(bounce_tokens: torch.Tensor, lengths, min_threshold,
     bounce_positions = bounce_positions.unsqueeze(-1).float() # (N, L, 1)
 
     return bounce_positions # (N, L, 1)
+
+
+def obtain_acc_endpoints(bounce_positions: torch.Tensor, lengths):
+    """
+    - bounce_positions is (N, L, 1)
+    - lengths is (N,)
+
+    Returns: Each contains the index of the first or last bounce for each example in batch, repeated L times
+    - starts is (N, L)
+    - ends is (N, L)
+    """
+    N, L = bounce_positions.shape[0], bounce_positions.shape[1]
+    start_positions = bounce_positions.argmax(dim=1) # Is 0 if no bounces (since it always returns the index of the first largest number); (N, 1)
+    end_positions = lengths.unsqueeze(-1) - 1 - reverse_valid_prefix(bounce_positions, lengths).argmax(dim=1) # Is lengths - 1 if no bounces (since the argmax always returns the index of the first largest number, which is 0 in the case of no bounces, end_position would be lengths - 1 in that case); (N, 1)
+
+    starts = start_positions.expand(N, L)
+    ends = end_positions.expand(N, L)
+
+    return starts, ends
 
 
 def estimate_height_from_diameters(c: torch.Tensor, d: torch.Tensor, diameters: torch.Tensor, intrinsics: torch.Tensor, lengths: torch.Tensor):

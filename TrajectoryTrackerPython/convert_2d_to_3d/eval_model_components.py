@@ -45,9 +45,9 @@ def main():
             if component == "eot":
                 pass
             elif component == "h_f":
-                pass
+                selected_loss = loss_components["h_f"]
             elif component == "h_b":
-                pass
+                selected_loss = loss_components["h_b"]
             elif component == "h":
                 selected_loss = loss_components["h"]
             elif component == "h_refined":
