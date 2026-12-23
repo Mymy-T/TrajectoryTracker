@@ -28,7 +28,7 @@ def train_and_evaluate(model: TypedModel, train_config: TrainingConfig, verbose)
     loss_component_weights = train_config.loss_component_weights
     max_train_seconds = train_config.max_train_seconds
     max_checkpoints = train_config.max_checkpoints
-    train_dataset = train_config.custom_train_dataset # Make a new ddataset based on current saved data if this is None
+    train_dataset = train_config.custom_train_dataset # Make a new dataset based on current saved data if this is None
     valid_dataset = train_config.custom_valid_dataset
     test_dataset = train_config.custom_test_dataset
 
@@ -170,6 +170,7 @@ def _train_epoch(model: TypedModel, optimizer, loss_fn: GenericLoss, train_loade
             continue
 
         model_inputs = read_batch(batch)
+        model_inputs["true_bounces"] = True # Teacher forcing for bounce tokens during training
 
         outputs = model(model_inputs)
 
@@ -180,24 +181,6 @@ def _train_epoch(model: TypedModel, optimizer, loss_fn: GenericLoss, train_loade
         outputs["lengths"] = model_inputs["lengths"]
         
         loss, computed_loss_components = loss_fn(outputs)
-        
-        # inputs, coord_labels, eot_labels, bounce_token_labels, lengths, intrinsics, extrinsics, diameters = read_batch(batch)
-
-        
-        # if model.model_type == ModelType.FullModel:
-
-        #     pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters, bounce_token_labels) # (N, L, 3), (N, L, 1), (N, L, 1); teacher forcing for bounce_tokens during training
-        #     loss, computed_loss_components = loss_fn(pred_coords, pred_eot, pred_intermediate_heights, coord_labels, eot_labels, lengths)
-
-        # elif model.model_type == ModelType.BounceModel:
-            
-        #     pred_bounce_logits = model(inputs, lengths, intrinsics, extrinsics) # (N, L, 1)
-        #     loss, computed_loss_components = loss_fn(pred_bounce_logits, bounce_token_labels, lengths)
-        
-        # elif model.model_type == ModelType.OriginalModel:
-
-        #     pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, coord_labels) # (N, L, 3), (N, L, 1), (N, L, 1)
-        #     loss, computed_loss_components = loss_fn(pred_coords, pred_eot, pred_intermediate_heights, coord_labels, eot_labels, lengths)
 
         loss.backward()
 
@@ -258,8 +241,6 @@ def evaluate(model: TypedModel, loss_fn: GenericLoss, data_loader, valid, true_b
 
         for idx, batch in enumerate(loader_object): # See return of collate_func in dataset.py to see batch contents
 
-            # coord_inputs, coord_labels, eot_labels, bounce_token_labels, lengths, intrinsics, extrinsics, diameters = read_batch(batch)
-
             model_inputs = read_batch(batch)
             model_inputs["true_bounces"] = true_bounces
 
@@ -272,25 +253,6 @@ def evaluate(model: TypedModel, loss_fn: GenericLoss, data_loader, valid, true_b
             outputs["lengths"] = model_inputs["lengths"]
             
             loss, computed_loss_components = loss_fn(outputs)
-
-            # if model.model_type == ModelType.FullModel:
-
-            #     if true_bounces:
-            #         pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters, bounce_token_labels) # (N, L, 3), (N, L, 1)
-            #     else:
-            #         pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters) # (N, L, 3), (N, L, 1)
-
-            #     loss, computed_loss_components = loss_fn(pred_coords, pred_eot, pred_intermediate_heights, coord_labels, eot_labels, lengths)
-
-            # elif model.model_type == ModelType.BounceModel:
-                
-            #     pred_bounce_logits = model(inputs, lengths, intrinsics, extrinsics) # (N, L, 1)
-            #     loss, computed_loss_components = loss_fn(pred_bounce_logits, bounce_token_labels, lengths)
-
-            # elif model.model_type == ModelType.OriginalModel:
-
-            #     pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, coord_labels) # (N, L, 3), (N, L, 1), (N, L, 1)
-            #     loss, computed_loss_components = loss_fn(pred_coords, pred_eot, pred_intermediate_heights, coord_labels, eot_labels, lengths)
 
             total_loss += loss.item()
             for key, value in computed_loss_components.items():

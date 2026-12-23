@@ -57,7 +57,7 @@ class FullLoss(nn.Module, GenericLoss):
         """
         Outputs Must Contain:
         - eot_logits is (N, L, 1)
-        - eot_labels is (N, L, 1)
+        - eot_token_labels is (N, L, 1)
         - coords_refined is (N, L, 3)
         - coord_labels is (N, L, 3)
         - h_refined is (N, L, 1)
@@ -65,7 +65,7 @@ class FullLoss(nn.Module, GenericLoss):
         """
         # Will throw a KeyError if any of these inputs is missing
         eot_logits = outputs["eot_logits"]
-        eot_labels = outputs["eot_labels"]
+        eot_labels = outputs["eot_token_labels"]
         coords_refined = outputs["coords_refined"]
         coord_labels = outputs["coord_labels"]
         h_refined = outputs["h_refined"]

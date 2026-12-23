@@ -1,8 +1,7 @@
 import argparse
-from convert_2d_to_3d.dataset import collate_func, DatasetType, TrajectoryReconstructionDataset
+from convert_2d_to_3d.dataset import collate_func, read_batch, DatasetType, TrajectoryReconstructionDataset
 from convert_2d_to_3d.model import TrajectoryReconstructionNetwork
 from convert_2d_to_3d.paths import Paths
-from convert_2d_to_3d.trainer import read_batch
 from convert_2d_to_3d.visualizer import plot_3d_trajectory
 import matplotlib.pyplot as plt
 import numpy as np
@@ -41,10 +40,14 @@ def run_model(model_name, inference_example: tuple = None):
     model.eval()
 
     with torch.inference_mode():
-        inputs, coord_labels, eot_labels, bounce_token_labels, lengths, intrinsics, extrinsics, diameters = read_batch(example)
+        model_inputs = read_batch(example)
 
-        pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters) # (1, L, 3), (1, L, 1)
-
+        outputs = model(model_inputs)
+        pred_coords = outputs["coords_refined"] # (1, L, 3)
+        pred_eot = outputs["eot_logits"] # (1, L, 1)
+        coord_labels = model_inputs["coord_labels"]
+        eot_labels = model_inputs["eot_token_labels"]
+        
         pred_coords = pred_coords[0].cpu().numpy() # (L, 3)
         pred_eot = (torch.sigmoid(pred_eot[0, :, 0]) >= 0.5).float().cpu().numpy()  # (L,)
         coord_labels = coord_labels[0].cpu().numpy()

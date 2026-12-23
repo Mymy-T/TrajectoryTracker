@@ -67,10 +67,10 @@ class OriginalReconstructionNetwork(nn.Module, TypedModel):
 
         eot_input = delta_p # (N, L, 4)
         eot_logits = self.eot_network(eot_input, lengths) # (N, L, 1)
-        epsilons = F.sigmoid(eot_logits)
+        eot_tokens = F.sigmoid(eot_logits)
 
         boundary_heights = boundary_heights_from_labels(coord_labels, lengths)
-        h_refined, (h_f, h_b, h) = self.height_network(p, delta_p, epsilons, lengths, boundary_heights) # All (N, L, 1)
+        h_refined, (h_f, h_b, h) = self.height_network(p, delta_p, eot_tokens, lengths, boundary_heights) # All (N, L, 1)
 
         coords_unrefined = obtain_coords_from_height(c, d, h_refined) # Find intersection of ray with height to get 3d coords; (N, L, 3)
 
@@ -81,7 +81,7 @@ class OriginalReconstructionNetwork(nn.Module, TypedModel):
 
         output_dict = {
             "eot_logits": eot_logits,
-            "epsilons": epsilons,
+            "eot_tokens": eot_tokens,
             "h_f": h_f,
             "h_b": h_b,
             "h": h,

@@ -37,22 +37,20 @@ def main():
         test_dataloader = DataLoader(test_data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
 
         if component == "all":
-            final_trajectory_loss, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=True)
+            
+            print("EOT STATS")
+            print_eot_classification_metrics(model, test_dataloader)
+            print("\n")
+            print("OTHER NETWORK STATS")
+            _, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=False)
             for key, value in loss_components.items():
-                print(f"{key} loss: {value:.4f}")
+                print(f"{key} loss: {value:.4f}\n")
 
         elif component == "eot":
-            for buffer in range(3):
-                accuracy, precision, recall, f1 = compute_classification_metrics(model, test_dataloader, buffer, ClassificationModelType.EOTNetwork)
-
-                print(f"Buffer = {buffer}")
-                print(f"Accuracy: {100 * accuracy:.4f}%")
-                print(f"Precision: {precision:.4f}")
-                print(f"Recall: {recall:.4f}")
-                print(f"F1: {f1:.4f}")
+            print_eot_classification_metrics(model, test_dataloader)
 
         else:
-            final_trajectory_loss, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=True)
+            _, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=True)
             selected_loss = loss_components.get(component, 0.0)
             
             print(f"{component} loss: {selected_loss:.4f}")
@@ -71,7 +69,7 @@ def main():
 
         if component == "eot":
             output = outputs["eot_tokens"].squeeze(0).squeeze(-1) # (L,)
-            labels = model_inputs["eot_labels"].squeeze(0).squeeze(-1)
+            labels = model_inputs["eot_token_labels"].squeeze(0).squeeze(-1)
         elif component == "h_f":
             output = outputs["h_f"].squeeze(0).squeeze(-1) # (L,)
             labels = model_inputs["coord_labels"][0, :, 1]
@@ -82,7 +80,7 @@ def main():
             output = outputs["h"].squeeze(0).squeeze(-1) # (L,)
             labels = model_inputs["coord_labels"][0, :, 1]
         elif component == "h_refined":
-            output = outputs["h_refined"].squeeze(0) # (L, 3)
+            output = outputs["h_refined"].squeeze(0).squeeze(-1) # (L,)
             labels = model_inputs["coord_labels"][0, :, 1]
         elif component == "coords_unrefined":
             output = outputs["coords_unrefined"].squeeze(0) # (L, 3)
@@ -105,20 +103,16 @@ def main():
 
     # code.interact(local=locals())
 
+# TODO: (not required) optimize this to eval only once and recompute metrics for each buffer using the eval stats
+def print_eot_classification_metrics(model, dataloader, buffer_values=[0, 1, 2]):
+    for buffer in buffer_values:
+        accuracy, precision, recall, f1 = compute_classification_metrics(model, dataloader, buffer, ClassificationModelType.EOTNetwork)
 
-def get_model_components(component: str, model):
-    
-    if component == "eot":
-        pass
-    elif component == "h_f":
-        pass
-    elif component == "h_b":
-        pass
-    elif component == "h":
-        pass
-    elif component == "h_refined":
-        pass
-
+        print(f"Buffer = {buffer}")
+        print(f"Accuracy: {100 * accuracy:.4f}%")
+        print(f"Precision: {precision:.4f}")
+        print(f"Recall: {recall:.4f}")
+        print(f"F1: {f1:.4f}\n")
 
 
 if __name__ == "__main__":
