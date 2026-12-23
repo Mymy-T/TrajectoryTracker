@@ -94,8 +94,8 @@ class SyntheticDataGeneration:
 
 @dataclass(frozen=True)
 class Model:
-    bounce_token_nms_radius: int = 3 # For non-maximum supression
-    bounce_token_min_prob: float = 0.9
+    token_nms_radius: int = 3 # For non-maximum supression
+    token_min_prob: float = 0.9
 
 
 @dataclass

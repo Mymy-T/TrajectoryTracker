@@ -1,11 +1,11 @@
 import argparse
-from convert_2d_to_3d.dataset import TrajectoryReconstructionDataset, DatasetType, collate_func
+from convert_2d_to_3d.dataset import TrajectoryReconstructionDataset, DatasetType, collate_func, read_batch
 from convert_2d_to_3d.loss import FullLoss, TrajectoryLoss, GenericLoss
 from convert_2d_to_3d.model import TrajectoryReconstructionNetwork
 from convert_2d_to_3d.model_original import OriginalReconstructionNetwork
 from convert_2d_to_3d import settings
 from convert_2d_to_3d.model_utils import ModelType
-from convert_2d_to_3d.trainer import evaluate, read_batch
+from convert_2d_to_3d.trainer import evaluate
 from math import floor
 import matplotlib.pyplot as plt
 import numpy as np

@@ -1,10 +1,10 @@
 import argparse
 from convert_2d_to_3d.dataset import TrajectoryReconstructionDataset, DatasetType, collate_func
+from convert_2d_to_3d.loss import compute_classification_metrics
 from convert_2d_to_3d.model import FullBounceNetwork
-from convert_2d_to_3d.model_utils import ModelType
+from convert_2d_to_3d.model_utils import ModelType, ClassificationModelType
 from convert_2d_to_3d.paths import Paths
 from convert_2d_to_3d import settings
-from convert_2d_to_3d.trainer import compute_classification_metrics
 import torch
 from torch.utils.data import DataLoader
 
@@ -27,7 +27,7 @@ def main():
     running_on_cpu = (settings.device.type == "cpu")
     test_dataloader = DataLoader(test_data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
 
-    accuracy, precision, recall, f1 = compute_classification_metrics(model, test_dataloader, args.buffer)
+    accuracy, precision, recall, f1 = compute_classification_metrics(model, test_dataloader, args.buffer, ClassificationModelType.BounceNetwork)
 
     print(f"Accuracy: {100 * accuracy:.4f}%")
     print(f"Precision: {precision:.4f}")

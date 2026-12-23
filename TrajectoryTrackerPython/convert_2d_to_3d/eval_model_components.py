@@ -1,10 +1,11 @@
 import argparse
 from convert_2d_to_3d import settings
-from convert_2d_to_3d.dataset import TrajectoryReconstructionDataset, DatasetType, collate_func
-from convert_2d_to_3d.loss import FullComponentLoss
+from convert_2d_to_3d.dataset import TrajectoryReconstructionDataset, DatasetType, collate_func, read_batch
+from convert_2d_to_3d.loss import FullComponentLoss, compute_classification_metrics
 from convert_2d_to_3d.model import TrajectoryReconstructionNetwork
 from convert_2d_to_3d.model_original import OriginalReconstructionNetwork
-from convert_2d_to_3d.trainer import evaluate, read_batch
+from convert_2d_to_3d.model_utils import ClassificationModelType
+from convert_2d_to_3d.trainer import evaluate
 import matplotlib.pyplot as plt
 import torch
 from torch.utils.data import DataLoader
@@ -34,26 +35,25 @@ def main():
     if args.eval_type == "avg":
 
         test_dataloader = DataLoader(test_data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
-        final_trajectory_loss, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=True)
-        selected_loss = 0.0
 
         if component == "all":
+            final_trajectory_loss, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=True)
             for key, value in loss_components.items():
                 print(f"{key} loss: {value:.4f}")
 
+        elif component == "eot":
+            for buffer in range(3):
+                accuracy, precision, recall, f1 = compute_classification_metrics(model, test_dataloader, buffer, ClassificationModelType.EOTNetwork)
+
+                print(f"Buffer = {buffer}")
+                print(f"Accuracy: {100 * accuracy:.4f}%")
+                print(f"Precision: {precision:.4f}")
+                print(f"Recall: {recall:.4f}")
+                print(f"F1: {f1:.4f}")
+
         else:
-            if component == "eot":
-                pass
-            elif component == "h_f":
-                selected_loss = loss_components["h_f"]
-            elif component == "h_b":
-                selected_loss = loss_components["h_b"]
-            elif component == "h":
-                selected_loss = loss_components["h"]
-            elif component == "h_refined":
-                selected_loss = loss_components["h_refined"]
-            elif component == "coords_unrefined":
-                selected_loss = loss_components["coords_unrefined"]
+            final_trajectory_loss, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=True)
+            selected_loss = loss_components.get(component, 0.0)
             
             print(f"{component} loss: {selected_loss:.4f}")
         

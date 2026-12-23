@@ -1,5 +1,7 @@
+from convert_2d_to_3d.dataset import read_batch
 from convert_2d_to_3d.model import obtain_acc_endpoints
-from convert_2d_to_3d.model_utils import ModelType
+from convert_2d_to_3d.model_utils import ModelType, ClassificationModelType, mask, obtain_token_positions
+from convert_2d_to_3d import settings
 from enum import Enum
 import torch
 import torch.nn as nn
@@ -259,7 +261,7 @@ class FullComponentLoss(nn.Module, GenericLoss):
 
         self.model_type = model_type
 
-        self.fb_height_accumulation_loss_fn = FBHeightAccumulationLoss() # TODO: args
+        self.fb_height_accumulation_loss_fn = FBHeightAccumulationLoss()
         self.height_loss_fn = HeightLoss()
         self.trajectory_loss_fn = TrajectoryLoss()
 
@@ -267,8 +269,6 @@ class FullComponentLoss(nn.Module, GenericLoss):
     def forward(self, outputs: dict):
         """
         Outputs Must Contain:
-        - eot_logits is (N, L, 1)
-        - eot_labels is (N, L, 1)
         - h_f is (N, L, 1)
         - h_b is (N, L, 1)
         - h is (N, L, 1)
@@ -278,10 +278,10 @@ class FullComponentLoss(nn.Module, GenericLoss):
         - coord_labels is (N, L, 3)
         - lengths is (N,)
         - bounce_positions is (N, L, 1); only needed if model type is Full
+
+        EOT classification metrics are computed separately.
         """
         # Will throw a KeyError if any of these inputs is missing
-        eot_logits = outputs["eot_logits"]
-        eot_labels = outputs["eot_labels"]
         h_f = outputs["h_f"]
         h_b = outputs["h_b"]
         h = outputs["h"]
@@ -290,10 +290,6 @@ class FullComponentLoss(nn.Module, GenericLoss):
         coords_refined = outputs["coords_refined"]
         coord_labels = outputs["coord_labels"]
         lengths = outputs["lengths"]
-
-        # TODO: EOT F1; don't use BCE since its hard to interpret
-        # TODO: h_f loss
-        # TODO: h_b loss
 
         height_labels = coord_labels[:, :, 1].unsqueeze(-1)
         
@@ -317,3 +313,56 @@ class FullComponentLoss(nn.Module, GenericLoss):
         loss_components = {"h_f": h_f_loss, "h_b": h_b_loss, "h": h_loss, "h_refined": h_refined_loss, "coords_unrefined": coords_unrefined_loss, "coords_refined": coords_refined_loss}
 
         return total_loss, loss_components
+
+
+def compute_classification_metrics(model, data_loader, pred_offset_buffer, classification_model_type: ClassificationModelType):
+    """
+    - Compute accuracy, precision, recall, & F1 for classification models
+    - pred_offset_buffer determines the max number of frames a prediction is off by before it gets counted wrong (|dist of pred frame - actual pred frame| <= buffer)
+    """
+    tp_tot = 0
+    tn_tot = 0
+    fp_tot = 0
+    fn_tot = 0
+
+    threshold = settings.Model().token_min_prob
+    nms_radius = settings.Model().token_nms_radius
+
+    model.eval()
+
+    with torch.inference_mode():
+
+        for idx, batch in enumerate(data_loader): # See return of collate_func in dataset.py to see batch contents
+
+            model_inputs = read_batch(batch)
+            lengths = model_inputs["lengths"]
+            token_labels = model_inputs[f"{classification_model_type.value}_token_labels"]
+
+            outputs = model(model_inputs)
+            logits = outputs[f"{classification_model_type.value}_logits"]
+            tokens = F.sigmoid(logits) # (N, L, 1)
+            
+            positions = obtain_token_positions(tokens, lengths, threshold, nms_radius) # (N, L, 1)
+            lenient_preds = F.max_pool1d(positions.squeeze(-1).unsqueeze(1), kernel_size=2*pred_offset_buffer+1, stride=1, padding=pred_offset_buffer).squeeze(1) # max_pool1d requires channel dim; (N, L)
+            lenient_preds = lenient_preds.unsqueeze(-1) # (N, L, 1)
+            lenient_labels = F.max_pool1d(token_labels.squeeze(-1).unsqueeze(1), kernel_size=2*pred_offset_buffer+1, stride=1, padding=pred_offset_buffer).squeeze(1) # max_pool1d requires channel dim; (N, L)
+            lenient_labels = lenient_labels.unsqueeze(-1) # (N, L, 1)
+
+            L = positions.shape[1]
+
+            tp = torch.sum((positions == 1) & (lenient_labels == 1))
+            tn = torch.sum(mask((positions == 0) & (token_labels == 0), lengths, L))
+            fp = torch.sum((positions == 1) & (lenient_labels == 0))
+            fn = torch.sum((lenient_preds == 0) & (token_labels == 1))
+
+            tp_tot += tp.item()
+            tn_tot += tn.item()
+            fp_tot += fp.item()
+            fn_tot += fn.item()
+    
+    accuracy = (tp_tot + tn_tot) / (tp_tot + tn_tot + fp_tot + fn_tot)
+    precision = tp_tot / (tp_tot + fp_tot)
+    recall = tp_tot / (tp_tot + fn_tot)
+    f1 = 2 * (precision * recall) / (precision + recall)
+
+    return accuracy, precision, recall, f1

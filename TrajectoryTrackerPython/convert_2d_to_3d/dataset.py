@@ -15,6 +15,34 @@ class DatasetType(Enum):
     test = 2
 
 
+def read_batch(batch):
+
+    device = settings.device
+
+    coord_inputs = batch[0].to(device) # (N, L, 2)
+    coord_labels = batch[1].to(device) # (N, L, 3)
+    eot_token_labels = batch[2].to(device) # (N, L, 1)
+    bounce_token_labels = batch[3].to(device) # (N, L, 1)
+    lengths = batch[4].to(device) # (N,)
+    intrinsics = batch[5].to(device) # (N, 3, 3)
+    extrinsics = batch[6].to(device) # (N, 4, 4)
+    diameters = batch[7].to(device) # (N, 2)
+
+    output_dict = {
+        "coord_inputs": coord_inputs,
+        "coord_labels": coord_labels,
+        "eot_token_labels": eot_token_labels,
+        "bounce_token_labels": bounce_token_labels,
+        "lengths": lengths,
+        "intrinsics": intrinsics,
+        "extrinsics": extrinsics,
+        "diameters": diameters,
+        "true_bounces": False # Default, changed later if needed
+    }
+
+    return output_dict
+
+
 def collate_func(batch):
     sequences = [batch[i][0] for i in range(len(batch))] # [(i1, o1, eot1, bt1), (i2, o2, el2, bt2), ...]
     cam_configs = [batch[i][1] for i in range(len(batch))] # [(intrinsics_1, extrinsics_1), (intrinsics_2, extrinsics_2), ...]

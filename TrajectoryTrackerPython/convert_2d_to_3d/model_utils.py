@@ -1,6 +1,7 @@
 from convert_2d_to_3d.projector import dehomogenize
 from enum import StrEnum
 import torch
+import torch.nn.functional as F
 from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
 from typing import Protocol
 
@@ -9,6 +10,11 @@ class ModelType(StrEnum): # Values are subfolder names
     FullModel = "full"
     BounceModel = "bounce"
     OriginalModel = "original" # The model as implemented in the paper by Ponglertnapakorn & Suwajanakorn (2025)
+
+
+class ClassificationModelType(StrEnum):
+    BounceNetwork = "bounce"
+    EOTNetwork = "eot"
 
 
 class TypedModel(Protocol): # All models used in other scripts must conform to this
@@ -143,3 +149,18 @@ def obtain_coords_from_height(c: torch.Tensor, d: torch.Tensor, h: torch.Tensor)
     z = c_z + (h - c_y) * safe_divide(d_z, d_y) # (N, L)
 
     return torch.stack((x, h, z), dim=-1) # (N, L, 3)
+
+
+def obtain_token_positions(tokens: torch.Tensor, lengths, min_threshold, nms_radius):
+    """
+    Essentially non-maximum suppression for tokens (EOT or bounce)
+    - tokens is (N, L, 1)
+    - Returns positions, which is (N, L, 1); true tokens are marked with 1, others with 0
+    """
+    L = tokens.shape[1]
+    masked_tokens = mask(tokens, lengths, L).squeeze(-1) # Prevent padded probs from ruining nms; (N, L)
+    local_maxes  = F.max_pool1d(masked_tokens.unsqueeze(1), kernel_size=2*nms_radius+1, stride=1, padding=nms_radius).squeeze(1) # max_pool1d requires channel dim; (N, L)
+    positions = ((masked_tokens >= local_maxes) & (masked_tokens >= min_threshold)) # (N, L)
+    positions = positions.unsqueeze(-1).float() # (N, L, 1)
+
+    return positions # (N, L, 1)

@@ -99,7 +99,7 @@ class TrajectoryReconstructionNetwork(nn.Module, TypedModel):
             bounce_tokens = bounce_token_labels # (N, L, 1)
             bounce_logits = None # Since it needs to be present in output_dict
 
-        bounce_positions = obtain_bounce_positions(bounce_tokens, lengths, self.model_settings.bounce_token_min_prob, self.model_settings.bounce_token_nms_radius) # (N, L, 1)
+        bounce_positions = obtain_token_positions(bounce_tokens, lengths, self.model_settings.token_min_prob, self.model_settings.token_nms_radius) # (N, L, 1)
 
         eot_input = delta_p # (N, L, 4)
         eot_logits = self.eot_network(eot_input, lengths) # (N, L, 1)
@@ -449,21 +449,6 @@ class RefinementNetwork(nn.Module):
 
 
 # MARK: Helper Functions
-def obtain_bounce_positions(bounce_tokens: torch.Tensor, lengths, min_threshold, nms_radius):
-    """
-    Essentially non-maximum suppression for bounces
-    - bounce_tokens is (N, L, 1)
-    - Returns bounce_positions, which is (N, L, 1); bounces are marked with 1, non-bounce with 0
-    """
-    L = bounce_tokens.shape[1]
-    masked_bounce_tokens = mask(bounce_tokens, lengths, L).squeeze(-1) # Prevent padded probs from ruining nms; (N, L)
-    local_maxes  = F.max_pool1d(masked_bounce_tokens.unsqueeze(1), kernel_size=2*nms_radius+1, stride=1, padding=nms_radius).squeeze(1) # max_pool1d requires channel dim; (N, L)
-    bounce_positions = ((masked_bounce_tokens >= local_maxes) & (masked_bounce_tokens >= min_threshold)) # (N, L)
-    bounce_positions = bounce_positions.unsqueeze(-1).float() # (N, L, 1)
-
-    return bounce_positions # (N, L, 1)
-
-
 def obtain_acc_endpoints(bounce_positions: torch.Tensor, lengths):
     """
     - bounce_positions is (N, L, 1)
