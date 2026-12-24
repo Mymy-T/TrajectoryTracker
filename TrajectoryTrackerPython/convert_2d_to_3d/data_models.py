@@ -211,6 +211,6 @@ class TrainingConfig:
     loss_component_weights: tuple
     max_train_seconds: int | None
     max_checkpoints: int | None
-    custom_train_dataset: Dataset | None = None # TODO: Deprecate this, data taken from specific project folders
+    custom_train_dataset: Dataset | None = None
     custom_valid_dataset: Dataset | None = None
     custom_test_dataset: Dataset | None = None

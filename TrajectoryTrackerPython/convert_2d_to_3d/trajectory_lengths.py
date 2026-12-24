@@ -11,15 +11,30 @@ def main():
     parser.add_argument("--dataset", required=True, choices=["train", "valid", "test"], help="The dataset to analyze. Either train, valid, or test.")
     args = parser.parse_args()
 
-    data_path = os.path.join(Paths().dataset_csv_folder, f"{args.dataset}_data.csv")
-    df = pd.read_csv(data_path)
-
-    trajectory_lengths = df["num_points"].to_list()
+    trajectory_lengths = get_trajectory_lengths(args.dataset)
 
     plot_lengths(trajectory_lengths, args.dataset)
 
 
-def plot_lengths(trajectory_lengths, dataset_type):
+def get_trajectory_lengths(dataset_type: str):
+    data_path = os.path.join(Paths().dataset_csv_folder, f"{dataset_type}_data.csv")
+    df = pd.read_csv(data_path)
+
+    trajectory_lengths = df["num_points"].to_list()
+
+    return trajectory_lengths
+
+
+def get_length_percentiles(dataset_type: str): # TODO: make generic, set the number of percentiles to return
+
+    trajectory_lengths = get_trajectory_lengths(dataset_type)
+    
+    p0, p25, p50, p75, p100 = np.percentile(np.array(trajectory_lengths), [0, 25, 50, 75, 100])
+
+    return p0, p25, p50, p75, p100
+
+
+def plot_lengths(trajectory_lengths, dataset_type: str):
 
     n_bins = floor(len(trajectory_lengths) / 30)
 

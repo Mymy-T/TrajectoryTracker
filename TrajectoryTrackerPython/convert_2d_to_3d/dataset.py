@@ -1,6 +1,6 @@
 from convert_2d_to_3d.paths import Paths
 from convert_2d_to_3d import settings
-from enum import Enum
+from enum import StrEnum
 import numpy as np
 import os
 import pandas as pd
@@ -9,10 +9,10 @@ import torch
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset, DataLoader
 
-class DatasetType(Enum):
-    train = 0
-    valid = 1
-    test = 2
+class DatasetType(StrEnum):
+    train = "train"
+    valid = "valid"
+    test = "test"
 
 
 def read_batch(batch):
@@ -87,16 +87,10 @@ def obtain_extrinsics(extrinsic_elements: list):
 
 class TrajectoryReconstructionDataset(Dataset):
 
-    def __init__(self, mode: DatasetType, noise_2d: bool, noise_bound=10.0, within_noise_bound_prob=0.95, seed=0):
+    def __init__(self, dataset_type: DatasetType, noise_2d: bool, noise_bound=10.0, within_noise_bound_prob=0.95, seed=0):
         paths = Paths()
-        if mode == DatasetType.train:
-            dataset_type = "train"
-        elif mode == DatasetType.valid:
-            dataset_type = "valid"
-        else:
-            dataset_type = "test"
 
-        self.data_df = pd.read_csv(os.path.join(paths.dataset_csv_folder, f"{dataset_type}_data.csv"))
+        self.data_df = pd.read_csv(os.path.join(paths.dataset_csv_folder, f"{dataset_type.value}_data.csv"))
         self.data_folder = paths.processed_data_folder
 
         self.noise_2d = noise_2d

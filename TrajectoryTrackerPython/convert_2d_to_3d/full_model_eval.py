@@ -66,17 +66,6 @@ def plot_trajectory_error_histogram(model: TrajectoryReconstructionNetwork, traj
             
             mse_vec = trajectory_loss_fn(coord_preds, coord_labels, lengths) # (N,)
             mse_list += mse_vec.tolist()
-
-            # inputs, coord_labels, eot_labels, bounce_token_labels, lengths, intrinsics, extrinsics, diameters = read_batch(batch)
-
-            # if model.model_type == ModelType.OriginalModel:
-            #     pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, coord_labels)
-
-            # elif model.model_type == ModelType.FullModel:
-            #     if true_bounces:
-            #         pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters, bounce_token_labels) # (N, L, 3), (N, L, 1)
-            #     else:
-            #         pred_coords, pred_eot, pred_intermediate_heights = model(inputs, lengths, intrinsics, extrinsics, diameters) # (N, L, 3), (N, L, 1)
             
         
     print(f"len(mse_list) = {len(mse_list)}")
