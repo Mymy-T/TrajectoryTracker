@@ -14,22 +14,24 @@ def main():
     parser = argparse.ArgumentParser(description="Run various types of inference.")
     parser.add_argument("--name", required=True, help="Name of the FULL model to run; don't include extensions")
     parser.add_argument("--plot", action="store_true", help="Plot the prediction and actual trajectories immediately after running concludes.")
+    parser.add_argument("--dataset", default="valid", choices=["valid", "test"], help="The dataset split to take the example from.")
     args = parser.parse_args()
 
-    pred_coords, pred_eot, coord_labels, eot_labels = run_model(args.name)
+    pred_coords, pred_eot, coord_labels, eot_labels = run_model(args.name, dataset_type=DatasetType(args.dataset))
     save_trajectory_3d(pred_coords, pred_eot, coord_labels, eot_labels)
     
     if args.plot:
         plot(pred_coords, pred_eot, coord_labels, eot_labels)
 
 
-def run_model(model_name, inference_example: tuple = None):
+def run_model(model_name, inference_example: tuple = None, dataset_type: DatasetType = DatasetType.valid):
     """
     model_name is just the name of the saved model folder, without any extensions or parent folders
+    dataset_type is the split the example is taken from; only used when inference_example is None
     """
 
     if inference_example is None:
-        data = TrajectoryReconstructionDataset(DatasetType.test, noise_2d=True)
+        data = TrajectoryReconstructionDataset(dataset_type, noise_2d=True)
         dataloader = DataLoader(data, collate_fn=collate_func, shuffle=False)
         example = next(iter(dataloader))
     else:

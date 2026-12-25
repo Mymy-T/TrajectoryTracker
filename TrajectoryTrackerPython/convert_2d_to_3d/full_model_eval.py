@@ -20,6 +20,7 @@ def main():
     parser.add_argument("--true-bounces", action="store_true", help="If included, evaluate utilizing the true bounce tokens instead of the predicted bounce tokens. Only if model-type is set to full.")
     parser.add_argument("--no-noise", action="store_true", help="If included, the model will be evaluated without noise in the trajectory.")
     parser.add_argument("--mse-histogram", action="store_true", help="Evaluate by plotting a histogram of the trajectory MSE values.")
+    parser.add_argument("--dataset", default="valid", choices=["valid", "test"], help="The dataset split to evaluate on.")
     
     args = parser.parse_args()
 
@@ -32,17 +33,17 @@ def main():
             raise ValueError("--true-bounces won't work when model-type is set to 'original'")
 
     include_noise = not args.no_noise
-    test_data = TrajectoryReconstructionDataset(DatasetType.test, noise_2d=include_noise)
+    data = TrajectoryReconstructionDataset(DatasetType(args.dataset), noise_2d=include_noise)
     running_on_cpu = (settings.device.type == "cpu")
-    test_dataloader = DataLoader(test_data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
+    data_loader = DataLoader(data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
 
     if not args.mse_histogram:
         train_config = settings.Training().train_config
         loss_fn = FullLoss(eot_imbalance_weight=train_config.eot_imbalance_weight, loss_weights=train_config.loss_component_weights)
-        evaluate(model, loss_fn, test_dataloader, valid=False, true_bounces=args.true_bounces, verbose=True)
+        evaluate(model, loss_fn, data_loader, valid=(args.dataset == "valid"), true_bounces=args.true_bounces, verbose=True)
     else:
         loss_fn = TrajectoryLoss(return_vector=True)
-        plot_trajectory_error_histogram(model, loss_fn, test_dataloader, true_bounces=args.true_bounces)
+        plot_trajectory_error_histogram(model, loss_fn, data_loader, true_bounces=args.true_bounces)
 
 
 def plot_trajectory_error_histogram(model: TrajectoryReconstructionNetwork, trajectory_loss_fn: TrajectoryLoss, data_loader, true_bounces):    

@@ -12,6 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description="Evaluate the classification metrics of a bounce model.")
     parser.add_argument("--name", required=True, help="The name of the model. This should be a simple string, without extensions. Loaded from model_saves/bounce/<name>/")
     parser.add_argument("--buffer", default=1, type=int, help="The buffer where a model prediction is still considered to be the same as a label and counted right.")
+    parser.add_argument("--dataset", default="valid", choices=["valid", "test"], help="The dataset split to evaluate on.")
     
     args = parser.parse_args()
 
@@ -23,11 +24,11 @@ def main():
 
     model.to(settings.device)
 
-    test_data = TrajectoryReconstructionDataset(DatasetType.test, noise_2d=True)
+    data = TrajectoryReconstructionDataset(DatasetType(args.dataset), noise_2d=True)
     running_on_cpu = (settings.device.type == "cpu")
-    test_dataloader = DataLoader(test_data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
+    data_loader = DataLoader(data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
 
-    accuracy, precision, recall, f1 = compute_classification_metrics(model, test_dataloader, args.buffer, ClassificationModelType.BounceNetwork)
+    accuracy, precision, recall, f1 = compute_classification_metrics(model, data_loader, args.buffer, ClassificationModelType.BounceNetwork)
 
     print(f"Accuracy: {100 * accuracy:.4f}%")
     print(f"Precision: {precision:.4f}")

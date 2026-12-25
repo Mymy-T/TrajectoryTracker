@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--model-type", required=True, choices=["full", "original"], help="Choose the model type to evaluate (a full model with bounce prediction, or the original model as in the paper).")
     parser.add_argument("--component", required=True, choices=["all", "eot", "h_f", "h_b", "h", "h_refined", "coords_unrefined"], help="Choose the component to evaluate.")
     parser.add_argument("--eval-type", required=True, choices=["avg", "example"], help="Choose avg for overall error metric; choose example to compare prediced sequence to ground truth on an example.")
+    parser.add_argument("--dataset", default="valid", choices=["valid", "test"], help="The dataset split to evaluate on.")
 
     args = parser.parse_args()
     component = args.component
@@ -29,39 +30,39 @@ def main():
 
     loss_fn = FullComponentLoss(model.model_type)
 
-    test_data = TrajectoryReconstructionDataset(DatasetType.test, noise_2d=True)
+    data = TrajectoryReconstructionDataset(DatasetType(args.dataset), noise_2d=True)
     running_on_cpu = (settings.device.type == "cpu")
 
     if args.eval_type == "avg":
 
-        test_dataloader = DataLoader(test_data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
+        data_loader = DataLoader(data, batch_size=settings.Training().train_config.batch_size, pin_memory=(not running_on_cpu), collate_fn=collate_func)
 
         if component == "all":
             
             print("EOT STATS")
-            print_eot_classification_metrics(model, test_dataloader)
+            print_eot_classification_metrics(model, data_loader)
             print("\n")
             print("OTHER NETWORK STATS")
-            _, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=False)
+            _, loss_components = evaluate(model, loss_fn, data_loader, valid=(args.dataset == "valid"), verbose=False, use_tqdm=False)
             for key, value in loss_components.items():
                 print(f"{key} loss: {value:.4f}\n")
 
         elif component == "eot":
-            print_eot_classification_metrics(model, test_dataloader)
+            print_eot_classification_metrics(model, data_loader)
 
         else:
-            _, loss_components = evaluate(model, loss_fn, test_dataloader, valid=False, verbose=False, use_tqdm=True)
+            _, loss_components = evaluate(model, loss_fn, data_loader, valid=(args.dataset == "valid"), verbose=False, use_tqdm=True)
             selected_loss = loss_components.get(component, 0.0)
             
             print(f"{component} loss: {selected_loss:.4f}")
         
     elif args.eval_type == "example":
 
-        test_dataloader = DataLoader(test_data, batch_size=1, pin_memory=(not running_on_cpu), collate_fn=collate_func)
+        data_loader = DataLoader(data, batch_size=1, pin_memory=(not running_on_cpu), collate_fn=collate_func)
 
         model.eval()
 
-        batch = next(iter(test_dataloader))
+        batch = next(iter(data_loader))
         model_inputs = read_batch(batch)
         model_inputs["true_bounces"] = False
 
